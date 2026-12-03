@@ -78,6 +78,12 @@
 > - 令牌黑名单**重启即丢**，已登出的令牌会重新生效，直到自然过期（最长 2 小时）。
 >
 > 两种实现都会在启动时打一条 WARN 日志明确提示。**生产必须用 redis**。
+>
+> **健康检查会自动跟随这个开关**：`CACHE_STORE=memory` 时不再探测 Redis，
+> `/actuator/health` 返回 `UP`。原因是没有 Redis 还硬去探测必然是 DOWN，
+> 而一个恒为红灯的健康端点会让运维习惯性忽略告警，真正故障时同样被忽略。
+> 实现见 `CacheStoreHealthPostProcessor`，用户在配置里显式写过
+> `management.health.redis.enabled` 时以用户的为准。
 
 ### 1. 数据库
 
