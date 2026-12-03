@@ -1,0 +1,79 @@
+/**
+ * 主题 Token（4.5 节）。
+ *
+ * 换肤只改 :root 上的 CSS 变量，全站自动生效——
+ * 不遍历节点改内联样式，也不为每个主题加载一套样式表。
+ */
+:root {
+  /* 色彩 */
+  --tide-primary: #3b7ea1;
+  --tide-accent: #6ba8a9;
+  --tide-bg: #f7fafc;
+  --tide-surface: #ffffff;
+  --tide-text: #1a202c;
+  --tide-text-muted: #64748b;
+  --tide-border: #e2e8f0;
+
+  /* 语义色：情绪与危机提示复用，不硬编码色值 */
+  --tide-success: #4a7c59;
+  --tide-warn: #c98a3a;
+  --tide-danger: #c05454;
+  --tide-info: #4a7fa8;
+
+  /* 尺度：保证视觉节奏一致 */
+  --tide-radius: 12px;
+  --tide-radius-sm: 8px;
+  --tide-space-1: 4px;
+  --tide-space-2: 8px;
+  --tide-space-3: 16px;
+  --tide-space-4: 24px;
+  --tide-space-5: 40px;
+
+  /* 字号：font-scale 由设置页写入，支撑无障碍放大 */
+  --tide-font-base: 15px;
+  --tide-font-scale: 1;
+  --tide-font-sm: calc(13px * var(--tide-font-scale));
+  --tide-font-lg: calc(18px * var(--tide-font-scale));
+  --tide-font-xl: calc(24px * var(--tide-font-scale));
+
+  /* Element Plus 变量映射：不改组件库源码，只指过去（ADR-10） */
+  --el-color-primary: var(--tide-primary);
+  --el-color-success: var(--tide-success);
+  --el-color-warning: var(--tide-warn);
+  --el-color-danger: var(--tide-danger);
+  --el-border-radius-base: var(--tide-radius-sm);
+  --el-font-size-base: var(--tide-font-base);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: var(--tide-font-base);
+  color: var(--tide-text);
+  background: var(--tide-bg);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+a {
+  color: var(--tide-primary);
+  text-decoration: none;
+}
+
+/* 无障碍：尊重系统的减少动画偏好 */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

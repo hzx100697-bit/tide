@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tide.module.ai.mapper.ChatMapper">
+
+    <insert id="insertSession" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO chat_session (user_id, scene, title, last_msg_at, deleted)
+        VALUES (#{userId}, #{scene}, #{title}, NOW(3), 0)
+    </insert>
+
+    <select id="selectSession" resultType="com.tide.module.ai.entity.ChatSession">
+        SELECT id, user_id, scene, title, last_msg_at, created_at, deleted
+        FROM chat_session
+        WHERE user_id = #{userId} AND id = #{id} AND deleted = 0
+    </select>
+
+    <select id="selectSessions" resultType="com.tide.module.ai.entity.ChatSession">
+        SELECT id, user_id, scene, title, last_msg_at, created_at, deleted
+        FROM chat_session
+        WHERE user_id = #{userId} AND deleted = 0
+        ORDER BY last_msg_at DESC
+        LIMIT #{limit}
+    </select>
+
+    <update id="touchSession">
+        UPDATE chat_session SET last_msg_at = NOW(3) WHERE id = #{id}
+    </update>
+
+    <insert id="insertMessage" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO chat_message
+            (session_id, user_id, role, content, input_tokens, output_tokens, model, flagged, deleted)
+        VALUES
+            (#{sessionId}, #{userId}, #{role}, #{content},
+             #{inputTokens}, #{outputTokens}, #{model}, #{flagged}, 0)
+    </insert>
+
+    <!--
+      倒序取 N 条：目的是拿到「最新的」N 条上下文。
+      Service 拿到后会 Collections.reverse 翻回正序再拼进提示词，
+      因为模型要求消息按时间正序传入。
+    -->
+    <select id="selectRecentMessages" resultType="com.tide.module.ai.entity.ChatMessage">
+        SELECT id, session_id, user_id, role, content, input_tokens,
+               output_tokens, model, flagged, created_at, deleted
+        FROM chat_message
+        WHERE session_id = #{sessionId} AND deleted = 0
+        ORDER BY id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="countMessages" resultType="long">
+        SELECT COUNT(*)
+        FROM chat_message
+        WHERE session_id = #{sessionId} AND deleted = 0
+    </select>
+
+</mapper>

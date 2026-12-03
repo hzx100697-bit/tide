@@ -1,0 +1,93 @@
+[0] 首先我觉得你的需求分析书并不像比如垃圾分类那种这么的完善齐全。以下是我认为的应有功能
+[1] 注册登陆板块
+[2] 设计说明：不强制采集手机号、真实姓名、性别、年龄。原因见 2.2 节约束 3——心理类应用的用户对身份留痕高度敏感。(这个部分有点毛病吧，如果谁都能跟ai进行对话，那么我想知道万一有十八岁以下的人呢？肯定要进行相应的手机号，真实姓名，且要有相应的实名认证
+[3] 登陆
+[4] 登陆支持用户名或是手机号进行登陆，要输入相应的密码，如果忘记密码，可以通过手机号发送短信验证码进行找回，下方显示如果没有账号，那么可以进行注册跳转。
+[5] 注册
+[6] 先输入用户名；进行密码设置（第一次输入）；确认密码（第二次输入）；输入手机号进行发送验证码；输入短信验证码；注册结束，跳转登陆。
+[7] ③作为游客（未注册和登陆时），只能体验输入，而不能保存，需要保存的时候，提示登陆
+[8] （2）记录板块
+[9] ① 每日心情记录，心情记录：先是大概的心情选择，列出多种心情供使用者选择，将每个不同的心情作为一种颜色，多种颜色混合后，呈现出一个混合结果色，可以进行新兴命名—>即引入情绪四象限和例如告知用户："今日你的心情是落日橙！体现一种静谧美好，今日的心情还不错哦！"
+[10] ② 在两侧选一侧，或者可以新开一个页面，这个地方显示的是日历，对于相应的时间用方框款选，在日期下面，先表明相应心情的颜色，再写上相应的对应的情绪
+[11] ③日历部分，加入重点日子标记选择，图标也是供自己选择，比如恋爱纪念日，结婚纪念日等
+[12] ④日历界面下方，显示离自己标出的纪念日还有多少天以及过去了多少天
+[13] ⑤可以写下日记，这个日记需要做到可以自己进行diy，比如文字样式，可选的表情等，还能上传图片支持的话可以加入录音和手绘
+[14] ⑥睡眠日志
+[15] ①进行睡眠质量指数评估
+[16] （3）测评板块
+[17] 1）抑郁自评
+[18] 2）焦虑自评
+[19] 3）16型人格测试
+[20] 1. 霍兰德职业兴趣（RIASEC）
+[21] Truity Holland Code Career Quiz	https://www.truity.com/test/holland-code-career-test	免费，6 步；给出 R/I/A/S/E/C 六维分数和职业方向，英文
+[22] Kuakua 霍兰德 RIASEC	https://kuakua.app/zh-CN/test/riasec	中文免费，手机可做，适合先了解 RIASEC
+[23] O*NET Interest Profiler	https://onetinterestprofiler.org/	美国劳工部官方，免费；结果能直接对照 O*NET 职业数据库，英文
+[24] Holland 学涯探索测验（台）	https://www.hollandexam.com/	繁体中文，约 11 分钟，学生向；我这网络没打开，可能需代理
+[25] 2. 职业锚 / 职业价值观
+[26] Kuakua 职业锚（Schein 八锚）	https://kuakua.app/zh-CN/test/career-anchor-test	24 题、约 6 分钟、免费中文；八锚：技术职能、管理、自主、安全稳定、创业、服务、挑战、生活方式。是改编版，不是 Schein 官方量表
+[27] Kuakua 职场动机（McClelland 三需要）	https://kuakua.app/zh-CN/test/work-motivation-test	15 题，测成就、亲和、权力哪个在驱动你，补足“价值观”维度
+[28] 3. 职业性格（MBTI / 大五职业向）
+[29] Truity TypeFinder for Career Planning	https://www.truity.com/test/type-finder-careers	免费；16 型 + 霍兰德结合，直接给职业匹配
+[30] Truity Big Five	https://www.truity.com/test/big-five-personality-test	大五人格，学术认可度高于 MBTI，适合认真做职业判断
+[31] 16Personalities 中文	https://www.16personalities.com/ch	基础测试免费，职业报告属付费套餐；仍是 NERIS 模型，不是官方 MBTI
+[32] 壹心理 MBTI	https://m.xinli001.com/ceping/1394	中文专业量表，约 ¥39.9
+[33] Kuakua 职场人格	https://kuakua.app/zh-CN/test/workplace-personality-test	大五画像 + 10 个工作维度 + 作答一致性，免费
+[34] Kuakua 克利夫顿优势	https://kuakua.app/zh-CN/test/clifton-strengths	34 种才干主题，34 题基础版免费
+[35] 4. 能力 / 技能倾向
+[36] Truity Career Personality Profiler	https://www.truity.com/test/career-personality-profiler-test	职业能力、兴趣综合，免费简版
+[37] O*NET Ability Profiler	https://www.onetcenter.org/	官方职业能力测评（GATB 后继），英文学术向，多用于机构
+[38] 二、情绪 / 心情记录软件相关网页（全清单）
+[39] A. 竞品与参考产品
+[40] 产品	链接	可借鉴点
+[41] Daylio	https://daylio.net/	行业标杆：两步记录（选心情 + 选活动）→ 统计图表、相关性分析
+[42] How We Feel	https://howwefeel.org/	情绪颗粒度做得极细，四象限 + 情绪词库，科研团队出品、免费
+[43] Yale Mood Meter	https://www.themoodmeter.com/	情绪四象限 + 颜色，正是你需求书里“多色混合”的理论原型
+[44] Bearable	https://bearable.app/	情绪/症状/作息/用药多维追踪，适合看“相关性”怎么做
+[45] eMoods	https://emoods.com/	极简情绪打分 + 图表，双相人群常用
+[46] Day One	https://dayoneapp.com/	日记排版、时间轴、图文体验参考
+[47] Finch	https://finchcare.com/	游戏化养成 + 情绪打卡，留存设计参考
+[48] MindDoc	https://minddoc.com/	情绪记录 + 心理课程/筛查，商业化路径参考
+[49] 中文同类	Moo 日记、言己日记、EMO 小屋（App Store 搜）	国内交互习惯、订阅定价（如 Moo 约 ¥15/季、¥43/年）
+[50] B. 设计参考（UI / 交互）
+[51] 站点	链接	用法
+[52] Mobbin	https://mobbin.com/	真实 App 截图库，搜 mood tracker 能直接看竞品完整流程
+[53] Dribbble	https://dribbble.com/search/mood-tracker	视觉风格、日历/图表样式
+[54] 站酷	https://www.zcool.com.cn/	国内 UI 作品、中文排版参考
+[55] 花瓣	https://huaban.com/	情绪板（mood board）采集
+[56] Behance	https://www.behance.net/	完整项目案例、配色方案
+[57] C. 配色与色彩（“心情→颜色”可直接用）
+[58] 站点	链接	说明
+[59] Plutchik 情绪轮	https://cn.6seconds.org/plutchiks-wheel-of-emotions-feelings-wheel	8 种基本情绪 + 对立 + 强度，混合色的理论依据
+[60] Yale Mood Meter 说明	https://www.themoodmeter.com/understanding-the-yale-mood-meter/	愉悦度 × 能量度 → 四色象限，可直接映射到你的产品
+[61] Coolors	https://coolors.co/	快速生成配色、锁定色值
+[62] Adobe Color	https://color.adobe.com/	色轮/和谐配色，取色准
+[63] Color Hunt	https://colorhunt.co/	现成四色方案，选“温柔/治愈”风很快
+[64] Huemint	https://huemint.com/	AI 生成配色，适合做渐变背景
+[65] Happy Hues	https://www.happyhues.co/	带真实界面预览的配色，落地性好
+[66] 中国色	https://zhongguose.com/	传统色名 + 色值，“落日橙”这类命名可参考
+[67] 日本传统色	https://nipponcolors.com/	同上，色名审美在线
+[68] D. 图标与插图素材
+[69] iconfont（阿里矢量图标库）	https://www.iconfont.cn/
+[70] Iconify（聚合 20 万+ 图标）	https://icon-sets.iconify.design/
+[71] Lucide	https://lucide.dev/
+[72] Heroicons	https://heroicons.com/
+[73] unDraw（免费插图）	https://undraw.co/
+[74] Storyset（可改色插图）	https://storyset.com/
+[75] E. 日历 / 时间轴组件（对应你文档里“显示在日历上”）
+[76] FullCalendar	https://fullcalendar.io/	最成熟的事件日历，支持自定义渲染（可把每天涂成心情色块）
+[77] shadcn/ui Calendar	https://ui.shadcn.com/docs/components/calendar	React + Tailwind，风格现代，改样式成本低
+[78] Ant Design Calendar	https://ant.design/components/calendar-cn	中文文档全，适合后台型界面
+[79] Element Plus Calendar	https://element-plus.org/zh-CN/component/calendar.html	Vue 3 项目
+[80] MUI DateCalendar	https://mui.com/x/react-date-pickers/date-calendar/	React 生态
+[81] Toast UI Calendar	https://ui.toast.com/tui-calendar	日/周/月视图完整
+[82] react-big-calendar	https://jquense.github.io/react-big-calendar/examples/index.html	轻量、可定制
+[83] vis-timeline	https://visjs.github.io/vis-timeline/examples/timeline/	做“情绪时间轴”比日历更贴切
+[84] Day.js / date-fns	https://day.js.org/ / https://date-fns.org/	日期计算（连续记录天数、周对比）
+[85] F. 情绪词库与数据（做“命名”和“分析”）
+[86] NRC Emotion Lexicon	https://saifmohammad.com/WebPages/NRC-Emotion-Lexicon.htm	英文情绪词典，非商用免费，8 类情绪 + 正负极性
+[87] NRC-VAD	https://saifmohammad.com/WebPages/nrc-vad.html	效价/唤醒/支配三维打分——可直接当颜色坐标（V→明度，A→饱和度）
+[88] 大连理工情感词汇本体	http://ir.dlut.edu.cn/	中文情感词典，学术免费，含类别+强度+极性
+[89] 清华 THUOCL	https://github.com/thunlp/THUOCL	中文词表（含情感词），开源
+[90] SenticNet	https://sentic.net/	概念级情感知识库
+[91] PANAS 正负情绪量表	中文版可在壹心理搜到	做“情绪前后测”或专业版报告时用
+[92] 

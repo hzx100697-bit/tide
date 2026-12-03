@@ -1,0 +1,154 @@
+server:
+  port: 8080
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+  compression:
+    enabled: true
+
+spring:
+  application:
+    name: tide-backend
+  profiles:
+    active: dev
+  datasource:
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3308}/${DB_NAME:tide}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 3000
+      max-lifetime: 1800000
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd HH:mm:ss
+    default-property-inclusion: non_null
+
+mybatis:
+  mapper-locations: classpath:mapper/**/*.xml
+  type-aliases-package: com.tide.module
+  configuration:
+    map-underscore-to-camel-case: true
+    default-statement-timeout: 10
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+
+# ---------- AI 网关（7.3 节：换厂商需要改的代码才进实现类） ----------
+llm:
+  # cloud 或 local；缺省 cloud，matchIfMissing 保证漏配也能启动
+  provider: ${LLM_PROVIDER:cloud}
+  cloud:
+    base-url: ${LLM_BASE_URL:https://api.anthropic.com}
+    api-key: ${LLM_API_KEY:}
+    model: ${LLM_MODEL:claude-sonnet-4-20250514}
+  local:
+    base-url: ${LLM_LOCAL_URL:http://127.0.0.1:11434}
+    model: ${LLM_LOCAL_MODEL:qwen2.5:7b}
+  timeout:
+    connect-ms: 3000
+    # 对齐需求书 NFR-P6：单次 AI 调用上限 45s
+    read-chat-ms: 45000
+    read-short-ms: 15000
+  retry:
+    # 对齐 NFR-R2：失败重试 1 次
+    max-attempts: 1
+    backoff-ms: 1000
+  circuit:
+    failure-rate-threshold: 0.5
+    min-requests: 10
+    half-open-interval-ms: 30000
+  max-tokens:
+    chat: 800
+    report: 2000
+
+# ---------- 配额（NFR-S8 / 7.6 节） ----------
+quota:
+  daily:
+    free: 60
+    vip: 200
+    ttl-buffer-min: 5
+  hourly:
+    free: 30
+    vip: 60
+  reset-zone: Asia/Shanghai
+
+# ---------- 安全（8.2 节） ----------
+jwt:
+  algorithm: HS256
+  secret: ${JWT_SECRET:tide-dev-secret-change-me-in-production-at-least-32-bytes}
+  access:
+    expire-minutes: 120
+  refresh:
+    expire-days: 7
+    cookie:
+      name: tide_rt
+      http-only: true
+      secure: false
+      same-site: Strict
+
+security:
+  password:
+    bcrypt-cost: 10
+  cors:
+    allowed-origins: http://localhost:5173,http://127.0.0.1:5173
+
+# ---------- 业务参数（B.10：需热更新的走这里，生产可改存 sys_config） ----------
+tide:
+  self-index:
+    enabled: true
+  chat:
+    # 上下文条数上限。不是越大越好：条数翻倍会同时抬高成本与首字延迟，
+    # 而对「把一件事说清楚」这个目标而言，20 条足够覆盖一次完整对话。
+    context-limit: 20
+    # 单条回复的 token 上限，与 llm.max-tokens.chat 保持一致，控成本与内容风险
+    max-tokens: 800
+    # 对话类调用超时，对齐需求书 NFR-P6 的 45s
+    short-timeout-ms: 45000
+  mood:
+    delete-grace-days: 7
+  minor:
+    daily-limit-minutes: 40
+    curfew-start: "22:00"
+    curfew-end: "06:00"
+  guardian:
+    bind-timeout-days: 7
+  safety:
+    observe-days: 30
+    event-retention-months: 36
+  vip:
+    order-timeout-minutes: 30
+    free-palettes: 6
+    vip-palettes: 20
+  audit:
+    ai-retention-months: 24
+    login-retention-months: 12
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
+
+logging:
+  level:
+    root: INFO
+    com.tide: DEBUG
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{traceId:-}] %logger{36} - %msg%n"
+  file:
+    name: ./logs/tide.log

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tide.module.record.mapper.MoodRecordMapper">
+
+    <!--
+      列清单只在 cols 中写一次。
+      若每个语句各写一遍，加字段时必然漏掉其中一两处，
+      症状是「列表有值、详情没有」，极难定位。
+    -->
+    <sql id="cols">
+        id, user_id, record_date, mood_score, intensity, note,
+        created_at, updated_at, deleted, version
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO mood_record
+            (user_id, record_date, mood_score, intensity, note, deleted, version)
+        VALUES
+            (#{userId}, #{recordDate}, #{moodScore}, #{intensity}, #{note}, 0, 0)
+    </insert>
+
+    <select id="selectPage" resultType="com.tide.module.record.entity.MoodRecord">
+        SELECT <include refid="cols"/>
+        FROM mood_record
+        WHERE user_id = #{userId} AND deleted = 0
+        ORDER BY record_date DESC, id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countByUser" resultType="long">
+        SELECT COUNT(*)
+        FROM mood_record
+        WHERE user_id = #{userId} AND deleted = 0
+    </select>
+
+    <select id="selectByUserAndDate" resultType="com.tide.module.record.entity.MoodRecord">
+        SELECT <include refid="cols"/>
+        FROM mood_record
+        WHERE user_id = #{userId} AND record_date = #{recordDate} AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectByUserAndId" resultType="com.tide.module.record.entity.MoodRecord">
+        SELECT <include refid="cols"/>
+        FROM mood_record
+        WHERE user_id = #{userId} AND id = #{id} AND deleted = 0
+    </select>
+
+    <select id="selectRecent" resultType="com.tide.module.record.entity.MoodRecord">
+        SELECT <include refid="cols"/>
+        FROM mood_record
+        WHERE user_id = #{userId}
+          AND deleted = 0
+          AND record_date &gt;= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+        ORDER BY record_date DESC
+    </select>
+
+    <!--
+      软删除：条件带 version，影响行数为 0 说明记录已被其他请求改过，
+      Service 据此抛 CONFLICT 而不是静默成功。
+    -->
+    <update id="softDelete">
+        UPDATE mood_record
+        SET deleted = 1, version = version + 1
+        WHERE user_id = #{userId}
+          AND id = #{id}
+          AND version = #{version}
+          AND deleted = 0
+    </update>
+
+</mapper>

@@ -1,0 +1,66 @@
+# ---------- Java / Maven ----------
+target/
+*.class
+*.jar
+*.war
+!.mvn/wrapper/maven-wrapper.jar
+.mvn/timing.properties
+
+# ---------- Node / 前端 ----------
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---------- IDE ----------
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+*.swp
+*.swo
+
+# ---------- 操作系统 ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 环境与密钥 ----------
+# 任何真实密钥都不得入库。.env.example 只放占位符。
+.env
+.env.local
+.env.*.local
+application-local.yml
+application-prod.yml
+*.pem
+*.key
+*.p12
+*.jks
+
+# ---------- 运行时产物 ----------
+logs/
+*.log
+tmp/
+temp/
+uploads/
+!.gitkeep
+
+# ---------- 文档构建中间产物 ----------
+output/
+# out/ 只保留最终交付件（V1.0 的 docx 与 pdf），
+# _raw / _styled 是 pandoc 与样式注入的中间文件，每次构建都会重生成
+out/*_raw.docx
+out/*_styled.docx
+out/*.pdf.tmp
+docs/parts/*.tmp.md
+
+# ---------- 数据库本地导出 ----------
+*.sql.gz
+*.dump
+dumps/

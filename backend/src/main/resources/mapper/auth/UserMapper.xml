@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  namespace 必须与 Mapper 接口全限定名一致，MyBatis 靠「namespace + id」把接口方法与 SQL 配对。
+  本文件在【启动期】创建 SqlSessionFactory 时一次性解析入内存语句表，运行期不再读盘。
+-->
+<mapper namespace="com.tide.module.auth.mapper.UserMapper">
+
+    <sql id="cols">
+        id, username, phone, password_hash, nickname, avatar_url,
+        role, verify_status, age_group, status,
+        created_at, updated_at, deleted, version
+    </sql>
+
+    <select id="selectByUsername" resultType="com.tide.module.auth.entity.User">
+        SELECT <include refid="cols"/>
+        FROM user
+        WHERE username = #{username} AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectByPhone" resultType="com.tide.module.auth.entity.User">
+        SELECT <include refid="cols"/>
+        FROM user
+        WHERE phone = #{phone} AND deleted = 0
+        LIMIT 1
+    </select>
+
+    <select id="selectById" resultType="com.tide.module.auth.entity.User">
+        SELECT <include refid="cols"/>
+        FROM user
+        WHERE id = #{id} AND deleted = 0
+    </select>
+
+    <!-- useGeneratedKeys + keyProperty 让插入后实体直接带回主键 -->
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO user (username, phone, password_hash, nickname, role,
+                          verify_status, age_group, status, created_at, updated_at)
+        VALUES (#{username}, #{phone}, #{passwordHash}, #{nickname}, #{role},
+                #{verifyStatus}, #{ageGroup}, #{status}, NOW(3), NOW(3))
+    </insert>
+
+    <update id="updatePassword">
+        UPDATE user
+        SET password_hash = #{passwordHash}, updated_at = NOW(3), version = version + 1
+        WHERE id = #{id} AND deleted = 0
+    </update>
+
+    <update id="updateVerify">
+        UPDATE user
+        SET verify_status = #{verifyStatus}, age_group = #{ageGroup},
+            updated_at = NOW(3), version = version + 1
+        WHERE id = #{id} AND deleted = 0
+    </update>
+</mapper>
