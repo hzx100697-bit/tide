@@ -104,6 +104,22 @@ export const emotionApi = {
 /** 时段：早上 / 中午 / 晚上 / 全天 */
 export type MoodSlot = 'MORNING' | 'NOON' | 'EVENING' | 'DAY'
 
+/** 心情色彩（FR-10）。没选颜色时为 undefined */
+export interface MoodColorVO {
+  /** 混合后的颜色，如 #a1b2c3 */
+  hex: string
+  /** 系统匹配到的色名，如「竹青」 */
+  autoName?: string
+  /** 用户自定义名，非空时应优先展示 */
+  customName?: string
+  /** 情绪语义 */
+  meaning?: string
+  /** 解读文案 */
+  interpretation?: string
+  /** 混合配方 */
+  ingredients?: { hex: string; weight: number }[]
+}
+
 export interface MoodRecordVO {
   id: number
   recordDate: string
@@ -124,6 +140,8 @@ export interface MoodRecordVO {
    * 前端不再展示也不再提交它——新页面用 emotionId / emotionName。
    */
   moodScore?: number
+  /** 心情色彩（FR-10），没选颜色时不存在 */
+  color?: MoodColorVO
 }
 
 /** 新建记录的入参：只有这四个字段由用户填写 */
@@ -134,6 +152,10 @@ export interface MoodRecordCreatePayload {
   slot?: MoodSlot
   intensity: number
   note?: string
+  /** 色彩配方（FR-10）。选填，最多 4 个 */
+  colors?: { hex: string; weight?: number }[]
+  /** 用户自定义色名 */
+  colorName?: string
 }
 
 export const recordApi = {
@@ -145,4 +167,35 @@ export const recordApi = {
   create: (payload: MoodRecordCreatePayload) => post<MoodRecordVO>('/mood-records', payload),
 
   remove: (id: number) => del<void>(`/mood-records/${id}`)
+}
+
+/** 色彩混合结果（FR-10） */
+export interface MixResult {
+  hex: string
+  name: string
+  meaning: string
+  interpretation: string
+  valence: number
+  arousal: number
+  ingredients: string[]
+  weights: number[] | null
+}
+
+/**
+ * 心情色彩接口。
+ *
+ * preview 用于「保存前确认色名」：前端虽然有一份本地算法做实时预览，
+ * 但那只是为了让拖滑块不卡；最终写进库里的色名以这里为准。
+ * 两处算法若哪天不一致，用户会看到「选的时候叫竹青，保存后变墨绿」，
+ * 所以两边都有注释互相指路，改一处必须改另一处。
+ */
+export const colorApi = {
+  preview: (colors: { hex: string; weight?: number }[]) =>
+    post<MixResult | null>('/mood-colors/preview', { colors }),
+
+  palette: (valence?: number, arousal?: number) =>
+    get<{ name: string; hex: string; valence: number; arousal: number; meaning: string }[]>(
+      '/mood-colors/palette',
+      valence != null && arousal != null ? { valence, arousal } : undefined
+    )
 }

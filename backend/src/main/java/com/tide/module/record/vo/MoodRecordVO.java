@@ -53,6 +53,39 @@ public class MoodRecordVO {
     @Deprecated
     private Integer moodScore;
 
+    /**
+     * 心情色彩（FR-10）。没选颜色时为 null。
+     *
+     * <p>前端用它渲染潮汐色块——不是显示一个色值，而是画出当天的海面。
+     * 所以必须带 intensity 相关的语义信息（在这里就是记录本身的 intensity），
+     * 光有 hex 画不出「今天过得多满」。
+     */
+    private MoodColorVO color;
+
+    @Data
+    public static class MoodColorVO {
+        /** 混合后的颜色，形如 #a1b2c3 */
+        private String hex;
+
+        /** 系统匹配到的色名，如「竹青」 */
+        private String autoName;
+
+        /** 用户自定义名，非空时前端应优先展示它 */
+        private String customName;
+
+        /** 情绪语义，如「稳、有生机」 */
+        private String meaning;
+
+        /** 解读文案 */
+        private String interpretation;
+
+        /**
+         * 混合配方。前端「重新调一次这个颜色」时需要，
+         * 也用于向用户解释「你这杯紫是这三个色调出来的」。
+         */
+        private java.util.List<java.util.Map<String, Object>> ingredients;
+    }
+
     public static MoodRecordVO of(MoodRecord e) {
         MoodRecordVO v = new MoodRecordVO();
         v.id = e.getId();

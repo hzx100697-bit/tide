@@ -79,4 +79,34 @@ public class MoodRecordCreateDTO {
      */
     @Size(max = 1000, message = "备注最多 1000 字")
     private String note;
+
+    /**
+     * 心情色彩配方（FR-10）。选填——用户可以只记情绪不选颜色。
+     *
+     * <p>传的是「哪几个色块、各自权重」，不是最终色值。
+     * 由后端重算混合结果，而不是信任前端传来的 HEX：
+     * 若让前端提交最终色，同一组色块在不同客户端可能得到不同结果，
+     * 而 FR-10 的验收条件明确要求「同输入必得同输出」。
+     */
+    @Size(max = 4, message = "最多混合 4 种颜色")
+    private java.util.List<ColorIngredient> colors;
+
+    /**
+     * 一个色块及其权重。
+     *
+     * @param hex    色值，形如 #e8a87c
+     * @param weight 权重，不传按 1 处理
+     */
+    public record ColorIngredient(String hex, Double weight) {
+    }
+
+    /**
+     * 用户自定义的色名（FR-10 第 7 步），选填。
+     *
+     * <p>「雨后的青苔色」这种命名只有用户自己能给。
+     * 给了就优先展示，系统色名仍然保留在库里，
+     * 这样用户改完还能反悔，也便于以后统计「用户更喜欢怎么描述自己的心情」。
+     */
+    @Size(max = 32, message = "色名最多 32 个字")
+    private String colorName;
 }

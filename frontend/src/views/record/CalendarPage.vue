@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { recordApi, type MoodRecordVO } from '@/api'
+import TideSea from '@/components/color/TideSea.vue'
 
 /**
  * 日历视图（FR-09）。
@@ -33,12 +34,27 @@ const byDate = computed(() => {
     同一天可能有多条记录（FR-09 允许早/中/晚各一条），而日历一格只能显示一个。
     取「强度最大的那条」作为代表，而不是「最后一条」：
     一天的基调通常由最强烈的那个感受决定，晚上随手记的「还行」不该盖掉
-    早上那场很重的焦虑。强度相同时保留先到的（列表按日期倒序、id 倒序，
-    即当天最新的一条），保证渲染稳定、不会因刷新顺序变化而跳动。
+    早上那场很重的焦虑。
+
+    【有色彩者优先】
+    光看强度会出一个难看的结果：早上记了颜色（强度 50）、晚上没记颜色（强度 80），
+    日历上这一格就变成没有海面的纯文字格，用户会以为「那天没选颜色」。
+    所以先按「有没有色彩」分层，同层内再比强度。
+    强度相同时保留先到的，保证渲染稳定，不会因刷新顺序变化而跳动。
   */
   records.value.forEach((r) => {
     const prev = m.get(r.recordDate)
-    if (!prev || r.intensity > prev.intensity) {
+    if (!prev) {
+      m.set(r.recordDate, r)
+      return
+    }
+    const rHas = !!r.color
+    const prevHas = !!prev.color
+    if (rHas !== prevHas) {
+      if (rHas) m.set(r.recordDate, r)
+      return
+    }
+    if (r.intensity > prev.intensity) {
       m.set(r.recordDate, r)
     }
   })
@@ -185,9 +201,22 @@ onMounted(load)
       </div>
       <div class="grid">
         <div v-for="c in cells" :key="c.key" class="cell" :class="cellClass(c)">
-          <span class="day">{{ c.day }}</span>
+          <!-- 当天有色彩时，整格铺成当天的海面；日期数字浮在上面 -->
+          <div v-if="c.record?.color" class="cell-sea">
+            <TideSea
+              :hex="c.record.color.hex"
+              :intensity="c.record.intensity"
+              :date="c.key"
+              size="sm"
+              :radius="6"
+            />
+          </div>
+
+          <span class="day" :class="{ onsea: !!c.record?.color }">{{ c.day }}</span>
           <template v-if="c.record">
-            <span class="emotion-name">{{ c.record.emotionName || '—' }}</span>
+            <span class="emotion-name" :class="{ onsea: !!c.record?.color }">
+              {{ c.record.color?.customName || c.record.color?.autoName || c.record.emotionName || '—' }}
+            </span>
             <!-- 当天有多条时给个提示，避免用户以为只剩一条 -->
             <span v-if="(countByDate.get(c.key) ?? 0) > 1" class="more">
               +{{ (countByDate.get(c.key) ?? 1) - 1 }}
@@ -310,6 +339,27 @@ onMounted(load)
   border-radius: var(--tide-radius-sm);
   /* 无记录：完全留白，不加底色、不加虚线，避免暗示「缺失」 */
   background: transparent;
+  overflow: hidden;
+}
+
+/* 当天的海面铺满整格，作为背景层；日期与色名浮在它上面 */
+.cell-sea {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.cell-sea :deep(svg) {
+  border-radius: var(--tide-radius-sm);
+}
+
+/* 叠了海面之后，文字必须反白并加一点阴影，否则在浅色海面上读不出来 */
+.day.onsea,
+.emotion-name.onsea {
+  position: relative;
+  z-index: 1;
+  color: #fff;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 45%);
 }
 
 .cell.dim {

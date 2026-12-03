@@ -66,6 +66,26 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.fail(ErrorCode.NOT_FOUND));
     }
 
+    /**
+     * 参数非法（非 Bean Validation 路径）。
+     *
+     * <p>例如色彩混合算法里「最多 4 个颜色」这类由业务代码主动抛出的
+     * {@link IllegalArgumentException}。不单独处理的话会落到下面的兜底分支，
+     * 变成「服务暂时不可用」——用户明明是自己选了 5 个色块，
+     * 却被告知「服务器坏了」，只会反复重试。
+     *
+     * <p>这里之所以直接透出 message：这类异常是我们自己写的、
+     * 面向用户的中文提示（「最多混合 4 种颜色」），不是数据库或框架抛的原始英文。
+     */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiResponse<Void>> handleIllegalArgument(IllegalArgumentException e) {
+        log.warn("参数非法：{}", e.getMessage());
+        String msg = (e.getMessage() == null || e.getMessage().isBlank())
+                ? "参数不合法" : e.getMessage();
+        return ResponseEntity.badRequest()
+                .body(ApiResponse.fail(ErrorCode.VALIDATION_FAILED.getCode(), msg));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleOther(Exception e) {
         // 兜底：记录完整堆栈，但响应只给固定文案 + TraceId

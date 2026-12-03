@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete } from '@element-plus/icons-vue'
 import {
   recordApi,
   emotionApi,
+  colorApi,
   type EmotionCategory,
   type MoodRecordVO,
   type MoodSlot
 } from '@/api'
+import ColorPicker from '@/components/color/ColorPicker.vue'
+import TideSea from '@/components/color/TideSea.vue'
 
 /**
  * 心情记录页（FR-09）。
@@ -33,6 +36,10 @@ interface Draft {
   slot: MoodSlot
   intensity: number
   note: string
+  /** 色彩配方（FR-10）。空数组表示不选颜色 */
+  colors: { hex: string; weight: number }[]
+  /** 用户自定义色名 */
+  colorName: string
 }
 
 /**
@@ -73,8 +80,51 @@ const form = ref<Draft>({
   emotionWord: '',
   slot: guessSlot(),
   intensity: 50,
-  note: ''
+  note: '',
+  colors: [],
+  colorName: ''
 })
+
+/* ---------------- 色彩（FR-10） ---------------- */
+
+/** 服务端返回的混合结果。色名以它为准，前端本地算的只用于即时预览 */
+const mixResult = ref<{ hex: string; name: string; meaning: string; interpretation: string } | null>(
+  null
+)
+const mixing = ref(false)
+
+/**
+ * 选了色块就向后端要一次结果。
+ *
+ * debounce 150ms：用户拖动权重滑块时会连续触发，
+ * 不防抖等于每移动一格就发一次请求。150ms 是人感觉不到延迟、
+ * 又足以把拖动过程中的几十次触发合并成一次的量级。
+ */
+let mixTimer: number | undefined
+watch(
+  () => form.value.colors,
+  (colors) => {
+    window.clearTimeout(mixTimer)
+    if (!colors.length) {
+      mixResult.value = null
+      return
+    }
+    mixing.value = true
+    mixTimer = window.setTimeout(async () => {
+      try {
+        mixResult.value = await colorApi.preview(
+          colors.map((c) => ({ hex: c.hex, weight: c.weight }))
+        )
+      } catch {
+        // 预览失败不该挡住用户记心情——颜色只是增强，不是前置条件
+        mixResult.value = null
+      } finally {
+        mixing.value = false
+      }
+    }, 150)
+  },
+  { deep: true }
+)
 
 /** 当前选中大类下的细分词，未选大类时为空 */
 const currentWords = computed(
@@ -163,14 +213,22 @@ async function submit() {
       emotionWord: form.value.emotionWord.trim() || undefined,
       slot: form.value.slot,
       intensity: form.value.intensity,
-      note: form.value.note.trim() || undefined
+      note: form.value.note.trim() || undefined,
+      colors: form.value.colors.length
+        ? form.value.colors.map((c) => ({ hex: c.hex, weight: c.weight }))
+        : undefined,
+      colorName: form.value.colorName.trim() || undefined
     })
     ElMessage.success('已记录')
     // 只清备注与细分词，保留日期、时段、大类——同一时段连着记时少点几下。
     // 强度也归中位，避免用户误以为上次的强度还生效。
+    // 色彩同样清空：每次心情的颜色都不一样，留着上一次会误导。
     form.value.note = ''
     form.value.emotionWord = ''
     form.value.intensity = 50
+    form.value.colors = []
+    form.value.colorName = ''
+    mixResult.value = null
     page.value = 1
     await load()
   } finally {
@@ -300,6 +358,54 @@ onMounted(() => {
         </p>
       </div>
 
+      <!-- FR-10：选色块 → 混合 → 得到一个色名 -->
+      <div class="field color-field">
+        <label>
+          今天是什么颜色
+          <span class="opt">选填</span>
+        </label>
+
+        <div class="color-body">
+          <ColorPicker v-model="form.colors" />
+
+          <!-- 选完之后的实时结果 -->
+          <div v-if="form.colors.length" class="mix-preview">
+            <div class="mix-sea">
+              <TideSea
+                :hex="mixResult?.hex ?? form.colors[0].hex"
+                :intensity="form.intensity"
+                :date="form.recordDate"
+                size="lg"
+                :radius="14"
+              />
+            </div>
+            <div class="mix-text">
+              <p v-if="mixing" class="mix-name pending">正在混合…</p>
+              <template v-else-if="mixResult">
+                <p class="mix-name">「{{ mixResult.name }}」</p>
+                <p class="mix-meaning">{{ mixResult.meaning }}</p>
+                <p class="mix-interp">{{ mixResult.interpretation }}</p>
+              </template>
+
+              <el-input
+                v-model="form.colorName"
+                size="small"
+                maxlength="32"
+                placeholder="也可以自己起个名字，如「雨后的青苔色」"
+                class="rename"
+              />
+              <p class="mix-hint">自己起的名字会优先显示，系统色名仍然保留。</p>
+            </div>
+          </div>
+        </div>
+
+        <p class="hint">
+          颜色来自 <strong>Yale Mood Meter</strong> 的四象限色盘：横轴是心情好坏，
+          纵轴是情绪的强弱。最多选 4 个色块，在感知均匀的 CIE Lab 空间混合——
+          直接在 RGB 里平均会让红加绿变成脏褐，混出来的颜色全趋同，就失去了区分意义。
+        </p>
+      </div>
+
       <div class="field">
         <label>想写点什么（可留空）</label>
         <el-input
@@ -329,12 +435,24 @@ onMounted(() => {
         </div>
 
         <article v-for="row in list" :key="row.id" class="item">
+          <div v-if="row.color" class="item-sea">
+            <TideSea
+              :hex="row.color.hex"
+              :intensity="row.intensity"
+              :date="row.recordDate"
+              size="sm"
+              :radius="8"
+            />
+          </div>
           <div class="item-left">
             <span class="date">{{ row.recordDate }}</span>
             <span class="slot">{{ row.slotLabel || row.slot }}</span>
             <span class="emotion">
               {{ row.emotionName || '未分类' }}
               <em v-if="row.emotionWord" class="word">· {{ row.emotionWord }}</em>
+            </span>
+            <span v-if="row.color" class="color-chip">
+              {{ row.color.customName || row.color.autoName }}
             </span>
             <span class="intensity">强度 {{ row.intensity }}</span>
           </div>
@@ -534,13 +652,116 @@ onMounted(() => {
 
 .item {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto auto 1fr auto;
   align-items: center;
   gap: var(--tide-space-3);
   padding: var(--tide-space-2) var(--tide-space-3);
   border: 1px solid var(--tide-border);
   border-radius: var(--tide-radius-sm);
   background: var(--tide-surface);
+}
+
+/* 历史记录左侧的当天海面 */
+.item-sea {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex: none;
+}
+
+/* 色名小标签：自定义名优先，样式刻意做得比情绪标签轻，
+   避免用户一眼看过去不知道哪个是情绪、哪个是颜色 */
+.color-chip {
+  font-size: 11px;
+  color: var(--tide-text-muted);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tide-text) 6%, transparent);
+  white-space: nowrap;
+}
+
+/* ---------------- 色彩字段（FR-10） ---------------- */
+
+.color-body {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--tide-space-3);
+}
+
+.mix-preview {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: var(--tide-space-4);
+  padding: var(--tide-space-3);
+  border: 1px dashed var(--tide-border);
+  border-radius: var(--tide-radius);
+  background: color-mix(in srgb, var(--tide-primary) 3%, var(--tide-surface));
+}
+
+.mix-sea {
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.mix-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mix-name {
+  margin: 0;
+  font-size: var(--tide-font-lg);
+  font-weight: 600;
+  color: var(--tide-text);
+}
+
+.mix-name.pending {
+  color: var(--tide-text-muted);
+  font-weight: 400;
+  font-size: var(--tide-font-sm);
+}
+
+.mix-meaning {
+  margin: 0;
+  font-size: var(--tide-font-xs);
+  color: var(--tide-text-muted);
+}
+
+.mix-interp {
+  margin: 0;
+  font-size: var(--tide-font-sm);
+  color: var(--tide-text);
+  line-height: 1.7;
+}
+
+.rename {
+  margin-top: 4px;
+  max-width: 320px;
+}
+
+.mix-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--tide-text-muted);
+}
+
+.opt {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--tide-text-muted);
+}
+
+@media (max-width: 720px) {
+  .mix-preview {
+    grid-template-columns: 1fr;
+  }
+  .mix-sea {
+    max-width: 160px;
+  }
 }
 
 .item-left {

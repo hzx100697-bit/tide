@@ -5,6 +5,7 @@ import { EditPen, Search, ChatDotRound, Notebook, ArrowRight } from '@element-pl
 import { useAuthStore } from '@/stores/auth'
 import { useQuotaStore } from '@/stores/quota'
 import { recordApi, type MoodRecordVO } from '@/api'
+import TideSea from '@/components/color/TideSea.vue'
 
 /**
  * 今日页。
@@ -34,15 +35,26 @@ const greeting = computed(() => {
   return '晚上好'
 })
 
-/** 连续记录天数：只依赖列表里已排序的日期，不做额外接口 */
+/**
+ * 连续记录天数：只依赖列表里已排序的日期，不做额外接口。
+ *
+ * 【必须用本地日期拼接】
+ * 不能用 toISOString().slice(0,10)：它返回 UTC 日期，东八区在 00:00~08:00 之间
+ * 会把「本地今天」算成 UTC 的昨天，导致凌晨打开页面时连续天数凭空断掉。
+ * 这个 bug 只在夜间复现，白天测试永远看不到。
+ */
 const streak = computed(() => {
   if (!recent.value.length) return 0
   const days = new Set(recent.value.map((r) => r.recordDate))
+  const localKey = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}`
+
   let n = 0
   const d = new Date()
   for (;;) {
-    const key = d.toISOString().slice(0, 10)
-    if (!days.has(key)) break
+    if (!days.has(localKey(d))) break
     n += 1
     d.setDate(d.getDate() - 1)
   }
@@ -175,12 +187,31 @@ function toneClass(r: MoodRecordVO) {
           <p class="sub">第一条最难，写下「今天有点累」也算。</p>
         </div>
         <div v-for="r in recent" :key="r.id" class="row">
-          <span class="date">{{ r.recordDate }}</span>
-          <span class="emotion" :class="toneClass(r)">
-            {{ r.emotionName || '未分类' }}
-            <em v-if="r.emotionWord">{{ r.emotionWord }}</em>
-          </span>
-          <span class="note">{{ r.note || '（未写备注）' }}</span>
+          <!-- 有色彩时画潮汐海面，没有则退回情绪色调的小圆点 -->
+          <div v-if="r.color" class="sea-thumb">
+            <TideSea
+              :hex="r.color.hex"
+              :intensity="r.intensity"
+              :date="r.recordDate"
+              size="sm"
+              :radius="8"
+            />
+          </div>
+          <span v-else class="emotion-dot" :class="toneClass(r)" />
+
+          <div class="row-main">
+            <div class="row-top">
+              <span class="emotion" :class="toneClass(r)">
+                {{ r.emotionName || '未分类' }}
+                <em v-if="r.emotionWord">{{ r.emotionWord }}</em>
+              </span>
+              <span v-if="r.color" class="color-name">
+                {{ r.color.customName || r.color.autoName }}
+              </span>
+              <span class="date">{{ r.recordDate }} {{ r.slotLabel }}</span>
+            </div>
+            <p class="note">{{ r.note || '（未写备注）' }}</p>
+          </div>
         </div>
       </div>
 
@@ -358,11 +389,16 @@ function toneClass(r: MoodRecordVO) {
   min-height: 60px;
 }
 
+/*
+  每条记录左侧放一块「当天海面」。
+  列宽固定 44px：日历/列表里色块尺寸必须一致，
+  否则一屏里出现大小不一的色块，看起来像排版出错而不是信息层次。
+*/
 .row {
   display: grid;
-  grid-template-columns: 96px 88px 1fr;
+  grid-template-columns: 44px 1fr;
   align-items: center;
-  gap: var(--tide-space-2);
+  gap: var(--tide-space-3);
   padding: 8px var(--tide-space-3);
   border: 1px solid var(--tide-border);
   border-radius: var(--tide-radius-sm);
@@ -370,9 +406,56 @@ function toneClass(r: MoodRecordVO) {
   font-size: var(--tide-font-sm);
 }
 
+.sea-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex: none;
+}
+
+/* 没有色彩时的退路：一个纯色小圆点，不能留空 */
+.emotion-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-left: 17px;
+  background: var(--tide-text-muted);
+}
+
+.emotion-dot.good { background: var(--tide-success); }
+.emotion-dot.mid { background: var(--tide-warn); }
+.emotion-dot.low { background: var(--tide-danger); }
+
+.row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.row-top {
+  display: flex;
+  align-items: center;
+  gap: var(--tide-space-2);
+  min-width: 0;
+}
+
+.color-name {
+  font-size: 11px;
+  color: var(--tide-text-muted);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tide-text) 6%, transparent);
+  white-space: nowrap;
+}
+
 .date {
+  margin-left: auto;
   color: var(--tide-text-muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: 11px;
 }
 
 /*

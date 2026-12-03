@@ -84,6 +84,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '外观' }
       },
       {
+        path: 'color-lab',
+        name: 'color-lab',
+        component: () => import('@/views/color/ColorLabPage.vue'),
+        meta: { title: '色彩实验室' }
+      },
+      {
         path: 'profile',
         name: 'profile',
         component: () => import('@/views/profile/ProfilePage.vue'),
