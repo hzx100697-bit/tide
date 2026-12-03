@@ -21,6 +21,9 @@ async function submit() {
     await auth.login(form.value.account, form.value.password)
     const redirect = (route.query.redirect as string) || '/dashboard'
     router.replace(redirect)
+  } catch {
+    // 具体错误（账号或密码不对）已由请求拦截器提示，这里只负责不让异常冒泡，
+    // 否则会出现「按钮转一下就没反应」，用户无法判断是网络问题还是密码错
   } finally {
     loading.value = false
   }
@@ -62,8 +65,8 @@ async function submit() {
       </el-form>
 
       <div class="foot">
-        还没有账号？
-        <RouterLink to="/register">注册</RouterLink>
+        <span class="foot-label">还没有账号？</span>
+        <RouterLink to="/register" class="link-btn">立即注册</RouterLink>
       </div>
 
       <p class="disclaimer">
@@ -125,11 +128,50 @@ h1 {
   margin-top: var(--tide-space-2);
 }
 
+/*
+  注册入口为什么做成按钮而不是一条带下划线的文字：
+
+  全局 a 样式是 text-decoration: none（为了让导航项不像链接），
+  结果「还没有账号？注册」在页面上就是一行灰色小字，和免责声明长一个样，
+  用户根本不会去点——这就是它看起来「是摆设」的原因。
+
+  改成一个有边框的按钮：形状本身就是「这里可以点」的暗示，
+  比文字更省一次判断。同时保留 RouterLink 语义（href 可右键新开、可被搜索引擎识别）。
+*/
 .foot {
-  margin-top: var(--tide-space-3);
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tide-space-2);
+  margin-top: var(--tide-space-4);
   font-size: var(--tide-font-sm);
   color: var(--tide-text-muted);
+}
+
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 16px;
+  border: 1px solid var(--tide-primary);
+  border-radius: var(--tide-radius-sm);
+  font-size: var(--tide-font-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--tide-primary);
+  background: transparent;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.link-btn:hover {
+  color: #fff;
+  background: var(--tide-primary);
+}
+
+/* 键盘 Tab 到链接时必须有可见焦点，否则纯键盘用户无法确认选中的是哪个 */
+.link-btn:focus-visible {
+  outline: 2px solid var(--tide-primary);
+  outline-offset: 2px;
 }
 
 .disclaimer {

@@ -6,7 +6,9 @@ import com.tide.common.result.ApiResponse;
 import com.tide.common.util.JwtUtil;
 import com.tide.module.auth.dto.LoginDTO;
 import com.tide.module.auth.dto.RegisterDTO;
+import com.tide.module.auth.dto.SmsSendDTO;
 import com.tide.module.auth.service.AuthService;
+import com.tide.module.auth.service.SmsCodeService;
 import com.tide.module.auth.vo.LoginVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -27,11 +29,37 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final SmsCodeService smsCodeService;
     private final JwtUtil jwtUtil;
 
     @PostMapping("/register")
     public ApiResponse<LoginVO> register(@Valid @RequestBody RegisterDTO dto) {
         return ApiResponse.ok(authService.register(dto));
+    }
+
+    /**
+     * 发送注册验证码（FR-03 第 ⑤ 步）。
+     *
+     * <p>返回体里的 {@code devCode} <b>只在开发模式出现</b>。
+     * 没有真实短信通道时，如果不把码回显出来，开发者根本无法完成注册；
+     * 生产模式 {@code tide.sms.echo-code=false}，该字段恒为 null，
+     * 前端也不该依赖它渲染任何东西。
+     */
+    @PostMapping("/sms")
+    public ApiResponse<SmsSendResult> sendSms(@Valid @RequestBody SmsSendDTO dto) {
+        String scene = (dto.getScene() == null || dto.getScene().isBlank())
+                ? "REGISTER" : dto.getScene();
+        String devCode = smsCodeService.send(dto.getPhone(), scene);
+        return ApiResponse.ok(new SmsSendResult(devCode != null, devCode));
+    }
+
+    /**
+     * 验证码发送结果。
+     *
+     * @param devEcho 是否为开发模式（前端据此提示「验证码已打印到后端控制台」）
+     * @param devCode 开发模式下的验证码明文，生产恒为 null
+     */
+    public record SmsSendResult(boolean devEcho, String devCode) {
     }
 
     @PostMapping("/login")

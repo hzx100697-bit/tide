@@ -8,6 +8,8 @@ import com.tide.module.auth.dto.RegisterDTO;
 import com.tide.module.auth.entity.User;
 import com.tide.module.auth.mapper.UserMapper;
 import com.tide.module.auth.service.AuthService;
+import com.tide.module.auth.service.SmsCodeService;
+import com.tide.module.auth.util.PasswordPolicy;
 import com.tide.module.auth.vo.LoginVO;
 import com.tide.module.membership.service.VipQueryService;
 import com.tide.web.interceptor.TokenBlacklist;
@@ -18,6 +20,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -36,16 +39,32 @@ public class AuthServiceImpl implements AuthService {
     private final BCryptPasswordEncoder passwordEncoder;
     private final TokenBlacklist blacklistService;
     private final VipQueryService vipQueryService;
+    private final SmsCodeService smsCodeService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public LoginVO register(RegisterDTO dto) {
+        // 1. 密码强度（FR-03）。放在最前面：规则不满足就没必要查库、发短信
+        List<String> pwdErrors = PasswordPolicy.check(dto.getPassword(), dto.getUsername());
+        if (!pwdErrors.isEmpty()) {
+            // 一次列出全部问题，别让用户改一条再撞下一条
+            throw BizException.of(ErrorCode.VALIDATION_FAILED, String.join("；", pwdErrors));
+        }
+
+        // 2. 用户名与手机号唯一性。先查这两项再校验验证码：
+        //    若用户名已存在，让用户白等一次验证码校验是浪费；
+        //    更重要的是，已注册用户重试时不该再消耗一次短信配额
         if (userMapper.selectByUsername(dto.getUsername()) != null) {
             throw BizException.of(ErrorCode.CONFLICT, "该用户名已被注册");
         }
-        if (dto.getPhone() != null && !dto.getPhone().isBlank()
-                && userMapper.selectByPhone(dto.getPhone()) != null) {
+        if (userMapper.selectByPhone(dto.getPhone()) != null) {
             throw BizException.of(ErrorCode.CONFLICT, "该手机号已被注册");
+        }
+
+        // 3. 校验验证码。成功即作废，保证一码一用
+        String verifyError = smsCodeService.verify(dto.getPhone(), "REGISTER", dto.getCode());
+        if (verifyError != null) {
+            throw BizException.of(ErrorCode.VALIDATION_FAILED, verifyError);
         }
 
         User user = new User();

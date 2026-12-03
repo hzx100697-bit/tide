@@ -17,8 +17,27 @@ export const authApi = {
   login: (account: string, password: string) =>
     post<LoginVO>('/auth/login', { account, password }),
 
-  register: (payload: { username: string; password: string; phone?: string; nickname?: string }) =>
-    post<LoginVO>('/auth/register', payload),
+  /**
+   * 注册。手机号与验证码都是必填（FR-03 / 需求书 V2.0）。
+   * 确认密码不传：它只用于前端拦住打错字，后端无法验证「用户真的看了一遍」。
+   */
+  register: (payload: {
+    username: string
+    password: string
+    phone: string
+    code: string
+    nickname?: string
+  }) => post<LoginVO>('/auth/register', payload),
+
+  /**
+   * 发送短信验证码。
+   *
+   * 返回的 devEcho / devCode 仅在开发模式（tide.sms.echo-code=true）下有意义：
+   * 没有真实短信通道时，验证码只能在日志里看到，回显到前端才让流程可走通。
+   * 生产模式这两个字段分别是 false / null，前端不要依赖它们做任何判断。
+   */
+  sendSms: (phone: string, scene: 'REGISTER' | 'LOGIN' | 'RESET' = 'REGISTER') =>
+    post<{ devEcho: boolean; devCode: string | null }>('/auth/sms', { phone, scene }),
 
   logout: () => post<void>('/auth/logout')
 }

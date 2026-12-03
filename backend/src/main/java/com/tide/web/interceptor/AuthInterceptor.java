@@ -47,6 +47,8 @@ public class AuthInterceptor implements HandlerInterceptor {
     private static final Set<String> PUBLIC_PREFIX = Set.of(
             "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/token",
             "/api/v1/auth/password/forgot", "/api/v1/auth/guest",
+            // 发送验证码必须在注册之前就能调，此时还没有登录态
+            "/api/v1/auth/sms",
             "/api/v1/vip/plans", "/api/v1/vip/features",
             "/api/v1/themes", "/api/v1/wallpapers",
             "/api/v1/self-help-index",
