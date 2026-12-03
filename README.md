@@ -33,11 +33,12 @@
 - `ThreadLocal` 身份上下文，`afterCompletion` 强制清理
 - **AI 网关**：接口 + 两套实现（云端 API / 本地 Ollama），`@ConditionalOnProperty` 切换
 - **配额双层窗口**：Lua 脚本原子「判断 + 递增」，日 60/200 + 小时 30/60
+- **存储层条件装配**：配额与令牌黑名单各抽出接口，Redis / 内存两套实现，`CACHE_STORE` 切换
 - **危机识别规则引擎**：LEVEL1 / LEVEL2 关键词，返回 0/1/2
 - **自助索引**：启动期装载进内存，运行期零 IO
-- 心情记录完整四层（Controller → Service → Mapper → XML）
+- 心情记录完整四层（Controller → Service → Mapper → XML），已对齐 FR-09 四维模型
 - **AI 对话链路**：危机短接 → 扣配额 → 拼上下文 → 调模型 → 落库
-- 数据库脚本：46 张表 + 种子数据（10 类扭曲、5 个量表、4 套餐、4 主题）
+- 数据库脚本：46 张表 + 种子数据（10 类扭曲、5 个量表、4 套餐、4 主题）+ V3 情绪字典
 
 **前端（`frontend/`，Vue 3.5 + TypeScript + Element Plus）**
 
@@ -45,7 +46,10 @@
 - 五层架构：视图 → 状态（Pinia）→ 组合式 → 接口 → 工具，视图层不直接发请求
 - 主题运行时换肤：只改 `:root` 上的 CSS 变量，四套预设 + 明暗 + 5 档字号
 - 呼吸练习计时器可真实使用（基于时间戳差值，不受后台标签页节流影响）
+- 记录页按 FR-09 改为「大类 → 细分词 → 强度 → 备注 + 时段」四步录入
 - `npm run build` 通过，类型检查 0 错误
+
+---
 
 ### 骨架阶段未实现（下一阶段）
 
@@ -66,19 +70,42 @@
 | Maven | 3.8+ | |
 | Node.js | 18+ | |
 | MySQL | 8.0+ | **本机实际端口是 3308，不是 3306** |
-| Redis | 6+ | 配额与令牌黑名单依赖它，缺了登录后 AI 接口会 500 |
+| Redis | 6+ | **可选**。没有 Redis 时用 `CACHE_STORE=memory` 启动，功能可用但有已知缺陷，见下方说明 |
+
+> **关于 Redis**：配额计数与令牌黑名单需要一份共享存储，默认用 Redis。
+> 本机若没装 Redis，设 `CACHE_STORE=memory` 会切到内存实现，服务能正常跑，但要清楚代价：
+> - 配额**多实例不共享计数**（两个实例各自算 60 次），**重启清零**；
+> - 令牌黑名单**重启即丢**，已登出的令牌会重新生效，直到自然过期（最长 2 小时）。
+>
+> 两种实现都会在启动时打一条 WARN 日志明确提示。**生产必须用 redis**。
 
 ### 1. 数据库
 
 ```bash
-# 建库（字符集必须是 utf8mb4，否则 emoji 会写入失败）
-mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS tide DEFAULT CHARSET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
-
-# 建表
-mysql -u root -p tide < backend/src/main/resources/db/migration/V1__init.sql
-# 种子数据
-mysql -u root -p tide < backend/src/main/resources/db/migration/V2__seed.sql
+# 三个脚本按顺序执行。V1 里已有 CREATE DATABASE IF NOT EXISTS，不必单独建库
+mysql -u root -p -P 3308 --default-character-set=utf8mb4 < backend/src/main/resources/db/migration/V1__init.sql
+mysql -u root -p -P 3308 --default-character-set=utf8mb4 < backend/src/main/resources/db/migration/V2__seed.sql
+mysql -u root -p -P 3308 --default-character-set=utf8mb4 < backend/src/main/resources/db/migration/V3__mood_fr09.sql
 ```
+
+**三个脚本的分工**：
+
+| 脚本 | 内容 |
+|---|---|
+| `V1__init.sql` | 46 张表的基础结构 |
+| `V2__seed.sql` | 种子数据：10 条认知扭曲、4 个会员套餐、4 套主题、5 个量表、8 项权益 |
+| `V3__mood_fr09.sql` | 心情记录改为 FR-09 的四维模型：新增情绪字典表、拆掉「一天一条」唯一键 |
+
+**两个容易踩的坑**：
+
+1. **必须加 `--default-character-set=utf8mb4`**。不加时 mysql 客户端按连接默认字符集
+   （常见 gbk 或 latin1）解读脚本里的 UTF-8 中文，中文字节被放大 2~3 倍，
+   报 `ERROR 1406 Data too long for column 'definition'`。
+   这与「字段真的太短」是两回事——`VARCHAR(512)` 装 20 个汉字绰绰有余。
+   脚本内部也写了 `SET NAMES utf8mb4` 兜底，但命令行参数更可靠。
+
+2. **V3 不要改回 V1**。V1 已被执行过，改它只会让「新环境正确、老环境错误」，
+   而差异要到运行期才暴露。迁移脚本的价值就是让已存在的库也能升上来。
 
 > **关于数据库密码**：本仓库不含任何真实凭据。请通过环境变量 `DB_PASSWORD` 传入，
 > 或复制 `.env.example` 为 `.env` 后填写。
@@ -93,6 +120,9 @@ cd backend
 export JWT_SECRET="$(openssl rand -base64 48)"
 export DB_PASSWORD="你的密码"
 
+# 本机没有 Redis 时加这一行
+export CACHE_STORE=memory
+
 mvn spring-boot:run
 # 启动后 http://127.0.0.1:8080
 ```
@@ -101,6 +131,13 @@ mvn spring-boot:run
 
 ```
 自助索引装载完成，共 24 条（不调模型、不计配额）
+```
+
+若用了内存实现，还会有这两条（内容是提醒，不是错误）：
+
+```
+WARN  c.t.w.i.MemoryTokenBlacklist - 令牌黑名单使用内存实现：重启后已登出的令牌会重新生效（最长 2 小时）
+WARN  c.t.gateway.quota.MemoryQuotaStore - 配额存储使用内存实现：多实例不共享计数、重启清零
 ```
 
 ### 3. 前端
@@ -164,6 +201,37 @@ Access Token 存内存（刷新页面即丢，靠 Refresh 静默续期），Refr
 不重建组件树、不加载新样式表。主题数量增加时首屏体积不变。
 代价是无法做「同一屏两种主题」，本项目不需要。
 
+### 心情记录为什么是四维模型
+
+FR-09 的字段比常见的「打个分」多，有必要说清每个维度各自解决什么问题。
+
+| 字段 | 取值范围 | 解决什么问题 |
+|---|---|---|
+| `emotion_id` | 8 个大类 | 「大致朝哪个方向」——愉快 / 平静 / 低落 / 烦躁 / 焦虑 / 疲惫 / 愤怒 / 羞耻 |
+| `emotion_word` | 每类 6~7 个细分词，也允许自定义 | 「具体是哪种」——焦虑下面是「心慌」还是「想逃避」 |
+| `intensity` | 0~100 | 「有多强烈」。与好坏无关：同样是焦虑，轻微分心是 30，坐立难安是 80 |
+| `note` | ≤1000 字 | 自由补充，不做内容校验 |
+| `slot` | MORNING / NOON / EVENING / DAY | 同一天可以记多条，这个字段负责区分 |
+
+**三个取舍值得记录：**
+
+1. **`emotion_word` 存文本而不是存 id**。细分词是用户的自我描述，字典只负责「给候选」，
+   不是唯一事实来源。存文本的好处是字典删词后历史记录不会失去内容；
+   代价是无法按细分词做严格统计——但这个场景本来就不需要，统计看的是大类。
+
+2. **唯一键从「一天一条」改成 `(user_id, record_date, slot, deleted)`**。
+   FR-09 要求一天可多条，早上记过不该阻止晚上再记。引入 `slot` 后同一天不同时段各自独立。
+   保留 `deleted` 是必要的：软删除后同一时段要能再建一条，否则删除后重建会撞唯一键。
+
+3. **`mood_score` 保留但降级为派生值**。它原本是用户直接选的 1~10 分，
+   现在由大类折算（如「焦虑」→ 3），只服务日历着色与旧趋势图。
+   前端不再展示也不再提交它，新代码读 `emotion_id`。
+
+**`valence` / `arousal` 是什么**：情绪字典上的两个 1~5 坐标，对应 Yale Mood Meter 的
+横轴（效价：多愉快）与纵轴（唤醒度：多激动）。它们**不在页面上展示给用户**，
+是给后续 FR-10「情绪色彩混合」用的原料——两种情绪混合时要知道各自在二维平面上的位置，
+才能算出混合色。若只存名字，颜色就得靠硬编码映射表，加一个新词就要改代码。
+
 ---
 
 ## 五、目录结构
@@ -181,7 +249,7 @@ tide-cbt/
 │       │   └── web/             filter / interceptor / handler
 │       └── resources/
 │           ├── application.yml
-│           ├── db/migration/    V1__init.sql（46 表）、V2__seed.sql
+│           ├── db/migration/    V1__init.sql（46 表）、V2__seed.sql、V3__mood_fr09.sql
 │           └── mapper/          MyBatis XML
 ├── frontend/
 │   └── src/

@@ -33,7 +33,7 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     private final JwtUtil jwtUtil;
     private final ObjectMapper objectMapper;
-    private final TokenBlacklistService blacklistService;
+    private final TokenBlacklist blacklistService;
 
     /**
      * 无需登录即可访问的公开路径前缀。

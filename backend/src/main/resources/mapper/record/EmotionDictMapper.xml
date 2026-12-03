@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tide.module.record.mapper.EmotionDictMapper">
+
+    <sql id="cols">
+        id, parent_id, code, name, valence, arousal, sort_no, enabled
+    </sql>
+
+    <!--
+      一次取全部启用项，由 Service 在内存里按 parent_id 组装成两层。
+      不用两次查询（先查大类、再按 id 列表查子项），是因为字典总量只有几十行，
+      一次取回的成本远低于两次往返；而且两次查询之间存在「大类刚被禁用」的空窗。
+      ORDER BY 让大类和小类各自有序，前端不必再排。
+    -->
+    <select id="selectAllEnabled" resultType="com.tide.module.record.entity.EmotionDict">
+        SELECT <include refid="cols"/>
+        FROM emotion_dict
+        WHERE enabled = 1
+        ORDER BY COALESCE(parent_id, id), parent_id IS NOT NULL, sort_no, id
+    </select>
+
+    <select id="selectCategories" resultType="com.tide.module.record.entity.EmotionDict">
+        SELECT <include refid="cols"/>
+        FROM emotion_dict
+        WHERE parent_id IS NULL AND enabled = 1
+        ORDER BY sort_no, id
+    </select>
+
+    <select id="selectById" resultType="com.tide.module.record.entity.EmotionDict">
+        SELECT <include refid="cols"/>
+        FROM emotion_dict
+        WHERE id = #{id} AND enabled = 1
+    </select>
+
+    <select id="selectCategoryByCode" resultType="com.tide.module.record.entity.EmotionDict">
+        SELECT <include refid="cols"/>
+        FROM emotion_dict
+        WHERE code = #{code} AND parent_id IS NULL AND enabled = 1
+        LIMIT 1
+    </select>
+
+</mapper>

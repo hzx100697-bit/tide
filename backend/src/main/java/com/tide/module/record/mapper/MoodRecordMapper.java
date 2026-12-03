@@ -26,9 +26,15 @@ public interface MoodRecordMapper {
 
     long countByUser(@Param("userId") Long userId);
 
-    /** 按用户 + 日期取单条，用于「一天一条」的重复校验 */
-    MoodRecord selectByUserAndDate(@Param("userId") Long userId,
-                                   @Param("recordDate") LocalDate recordDate);
+    /**
+     * 按「用户 + 日期 + 时段」取单条，用于重复校验。
+     *
+     * <p>必须带 slot：FR-09 允许一天多条，「今天早上已经记过」不应阻止用户记晚上。
+     * 旧签名只有日期，会把「早上记了」误判成「今天不能再记」。
+     */
+    MoodRecord selectByUserDateSlot(@Param("userId") Long userId,
+                                    @Param("recordDate") LocalDate recordDate,
+                                    @Param("slot") String slot);
 
     /** 按用户 + id 取，防止改到别人的记录 */
     MoodRecord selectByUserAndId(@Param("userId") Long userId,

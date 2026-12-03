@@ -11,23 +11,58 @@ import java.time.LocalDate;
  * <p>只暴露前端渲染需要的字段。{@code deleted}、{@code version}
  * 属于存储细节，一旦出现在响应里，前端就可能写出依赖它的逻辑，
  * 后续改存储结构时会牵连前端。
+ *
+ * <p>{@code moodScore} 仍然返回，但前端不该再拿它做输入或主要展示——
+ * 它是从大类折算出的派生值，只为兼容旧的趋势图。
+ * 新代码请读 {@code emotionId} / {@code emotionName} / {@code emotionWord}。
  */
 @Data
 public class MoodRecordVO {
 
     private Long id;
     private LocalDate recordDate;
-    private Integer moodScore;
+
+    /** 情绪大类 id */
+    private Long emotionId;
+
+    /**
+     * 情绪大类中文名，如「焦虑」。
+     *
+     * <p>直接在这里给名字，而不是让前端拿 id 去字典里查：
+     * 列表页要显示几十条记录，前端逐条查字典既费事又容易漏；
+     * 更重要的是，字典文案以后改了，这条历史记录显示的会是「现在的名字」，
+     * 而这一点在页面上无法区分，索性由后端统一给出，行为一致。
+     */
+    private String emotionName;
+
+    /** 细分情绪词，如「心慌」，可能为空 */
+    private String emotionWord;
+
+    /** 时段编码：MORNING / NOON / EVENING / DAY */
+    private String slot;
+
+    /** 时段中文名，如「早上」。让前端不必维护一份编码到中文的映射 */
+    private String slotLabel;
+
+    /** 强度 0~100 */
     private Integer intensity;
+
     private String note;
+
+    /** 派生值，1~10，仅供旧趋势图使用 */
+    @Deprecated
+    private Integer moodScore;
 
     public static MoodRecordVO of(MoodRecord e) {
         MoodRecordVO v = new MoodRecordVO();
         v.id = e.getId();
         v.recordDate = e.getRecordDate();
-        v.moodScore = e.getMoodScore();
+        v.emotionId = e.getEmotionId();
+        v.emotionWord = e.getEmotionWord();
+        v.slot = e.getSlot();
         v.intensity = e.getIntensity();
         v.note = e.getNote();
+        v.moodScore = e.getMoodScore();
         return v;
     }
 }

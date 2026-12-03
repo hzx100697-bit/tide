@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tide.module.membership.mapper.VipMapper">
+
+    <select id="countActive" resultType="int">
+        SELECT COUNT(*)
+        FROM vip_membership
+        WHERE user_id = #{userId}
+          AND start_at &lt;= NOW()
+          AND end_at &gt; NOW()
+    </select>
+
+</mapper>

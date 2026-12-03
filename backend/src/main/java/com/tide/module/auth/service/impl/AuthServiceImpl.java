@@ -10,7 +10,8 @@ import com.tide.module.auth.mapper.UserMapper;
 import com.tide.module.auth.service.AuthService;
 import com.tide.module.auth.vo.LoginVO;
 import com.tide.module.membership.service.VipQueryService;
-import com.tide.web.interceptor.TokenBlacklistService;
+import com.tide.web.interceptor.TokenBlacklist;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -33,7 +34,7 @@ public class AuthServiceImpl implements AuthService {
     private final UserMapper userMapper;
     private final JwtUtil jwtUtil;
     private final BCryptPasswordEncoder passwordEncoder;
-    private final TokenBlacklistService blacklistService;
+    private final TokenBlacklist blacklistService;
     private final VipQueryService vipQueryService;
 
     @Override

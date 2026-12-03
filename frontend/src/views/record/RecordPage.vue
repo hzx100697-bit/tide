@@ -2,33 +2,105 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete } from '@element-plus/icons-vue'
-import { recordApi, type MoodRecordVO } from '@/api'
+import {
+  recordApi,
+  emotionApi,
+  type EmotionCategory,
+  type MoodRecordVO,
+  type MoodSlot
+} from '@/api'
 
 /**
- * 心情记录页（FR-05 ~ FR-08）。
+ * 心情记录页（FR-09）。
  *
- * 两个刻意的设计：
- * 1 分数用 1~10 的横向滑杆而不是 5 个表情——表情隐含「应该有的样子」，
- *    滑杆只要求一个位置，门槛更低，也避免用户为「选哪个表情」额外消耗注意力；
- * 2 备注不做任何长度或内容校验（仅防 XSS），也不给「写得好不好」的反馈。
+ * 录入按需求书的四个维度组织：
+ *   ① 心情大类（8 类）② 细分情绪词 ③ 强度 0~100 ④ 可选备注
+ * 加上一个「时段」，用来区分同一天的早 / 中 / 晚。
+ *
+ * 三个刻意的设计：
+ * 1 大类用文字按钮而不是表情图标。表情隐含「应该有的样子」，
+ *    而且「焦虑」这类情绪很难用一个脸准确表示，图文不符会让用户选错；
+ * 2 细分词是选填。用户常常只能说出「不舒服」，逼他必须挑一个词，
+ *    会让人随便点一个交差，反而污染数据；
+ * 3 备注不做任何内容校验，也不给「写得好不好」的反馈。
  *    一旦开始评价用户写的内容，用户就会开始表演，记录的真实性就没了。
  */
 
 interface Draft {
   recordDate: string
-  moodScore: number
+  emotionId: number | null
+  emotionWord: string
+  slot: MoodSlot
   intensity: number
   note: string
 }
 
-const today = new Date().toISOString().slice(0, 10)
+/**
+ * 取本地日期，不用 toISOString()。
+ *
+ * <p>toISOString 返回的是 UTC 时间，在东八区凌晨 0~8 点会算成「前一天」，
+ * 用户半夜记的心情会被存到昨天。这类偏移只在特定时段复现，极难被发现。
+ */
+function localToday() {
+  const d = new Date()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${m}-${day}`
+}
+
+/** 按当前时间猜默认时段，减少一次点选；猜错了用户改就行，不影响数据 */
+function guessSlot(): MoodSlot {
+  const h = new Date().getHours()
+  if (h >= 5 && h < 11) return 'MORNING'
+  if (h >= 11 && h < 18) return 'NOON'
+  // 0~4 点多数人还没睡，记成「晚上」比「第二天早上」更符合直觉
+  return 'EVENING'
+}
+
+const SLOTS: { value: MoodSlot; label: string }[] = [
+  { value: 'MORNING', label: '早上' },
+  { value: 'NOON', label: '中午' },
+  { value: 'EVENING', label: '晚上' },
+  { value: 'DAY', label: '全天' }
+]
+
+const categories = ref<EmotionCategory[]>([])
+const categoriesLoading = ref(false)
 
 const form = ref<Draft>({
-  recordDate: today,
-  moodScore: 5,
-  intensity: 5,
+  recordDate: localToday(),
+  emotionId: null,
+  emotionWord: '',
+  slot: guessSlot(),
+  intensity: 50,
   note: ''
 })
+
+/** 当前选中大类下的细分词，未选大类时为空 */
+const currentWords = computed(
+  () => categories.value.find((c) => c.id === form.value.emotionId)?.words ?? []
+)
+
+const currentCategoryName = computed(
+  () => categories.value.find((c) => c.id === form.value.emotionId)?.name ?? ''
+)
+
+/** 点同一大类再次点击时取消选中，避免「点错了没法退回」 */
+function pickCategory(id: number) {
+  if (form.value.emotionId === id) {
+    form.value.emotionId = null
+    form.value.emotionWord = ''
+    return
+  }
+  form.value.emotionId = id
+  // 换了大类，原来选的细分词就不属于新大类了，必须清掉
+  form.value.emotionWord = ''
+}
+
+/** 细分词同样支持点第二次取消——「说不出具体是哪种」是常见状态 */
+function pickWord(name: string) {
+  form.value.emotionWord = form.value.emotionWord === name ? '' : name
+}
 
 const list = ref<MoodRecordVO[]>([])
 const total = ref(0)
@@ -37,17 +109,32 @@ const size = 20
 const loading = ref(false)
 const submitting = ref(false)
 
-/** 分数到描述词的映射只影响文案，不影响数据 */
-const scoreLabel = computed(() => {
-  const s = form.value.moodScore
-  if (s >= 9) return '很好'
-  if (s >= 7) return '还不错'
-  if (s >= 5) return '一般'
-  if (s >= 3) return '有点低'
-  return '很低'
+/** 强度分档只影响文案，不影响存储值 */
+const intensityLabel = computed(() => {
+  const v = form.value.intensity
+  if (v < 20) return '几乎感觉不到'
+  if (v < 40) return '有一点'
+  if (v < 60) return '比较明显'
+  if (v < 80) return '很强烈'
+  return '强烈到占满注意力'
 })
 
-const canSubmit = computed(() => !!form.value.recordDate && !submitting.value)
+const canSubmit = computed(
+  () => !!form.value.recordDate && form.value.emotionId !== null && !submitting.value
+)
+
+async function loadCategories() {
+  categoriesLoading.value = true
+  try {
+    categories.value = await emotionApi.tree()
+  } catch {
+    // 字典拉不到时页面不能空着，但也不编造内容：
+    // 保留空数组，下方的「请选择心情大类」会自然变成无法提交的状态
+    categories.value = []
+  } finally {
+    categoriesLoading.value = false
+  }
+}
 
 async function load() {
   loading.value = true
@@ -64,17 +151,26 @@ async function load() {
 }
 
 async function submit() {
+  if (form.value.emotionId === null) {
+    ElMessage.warning('请先选一个心情大类')
+    return
+  }
   submitting.value = true
   try {
     await recordApi.create({
       recordDate: form.value.recordDate,
-      moodScore: form.value.moodScore,
+      emotionId: form.value.emotionId,
+      emotionWord: form.value.emotionWord.trim() || undefined,
+      slot: form.value.slot,
       intensity: form.value.intensity,
       note: form.value.note.trim() || undefined
     })
     ElMessage.success('已记录')
-    // 只清备注，保留日期与分数——同一天连续记录时少点几下
+    // 只清备注与细分词，保留日期、时段、大类——同一时段连着记时少点几下。
+    // 强度也归中位，避免用户误以为上次的强度还生效。
     form.value.note = ''
+    form.value.emotionWord = ''
+    form.value.intensity = 50
     page.value = 1
     await load()
   } finally {
@@ -84,9 +180,10 @@ async function submit() {
 
 async function remove(row: MoodRecordVO) {
   // 删除记录是不可逆的，必须二次确认；不用「确认/取消」这种模糊措辞
+  const where = `${row.recordDate} ${row.slotLabel ?? ''}`.trim()
   try {
     await ElMessageBox.confirm(
-      `确定删除 ${row.recordDate} 这条记录吗？删除后无法恢复。`,
+      `确定删除 ${where} 这条记录吗？删除后无法恢复。`,
       '删除记录',
       { type: 'warning', confirmButtonText: '删除', cancelButtonText: '保留', confirmButtonClass: 'el-button--danger' }
     )
@@ -103,7 +200,10 @@ function onPageChange(p: number) {
   load()
 }
 
-onMounted(load)
+onMounted(() => {
+  loadCategories()
+  load()
+})
 </script>
 
 <template>
@@ -116,36 +216,87 @@ onMounted(load)
     </header>
 
     <section class="form-card">
-      <div class="field">
+      <div class="field row-field">
         <label>日期</label>
-        <el-date-picker
-          v-model="form.recordDate"
-          type="date"
-          value-format="YYYY-MM-DD"
-          :clearable="false"
-          style="width: 180px"
-        />
+        <div class="row">
+          <el-date-picker
+            v-model="form.recordDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            :clearable="false"
+            style="width: 180px"
+          />
+          <el-radio-group v-model="form.slot" size="small">
+            <el-radio-button v-for="s in SLOTS" :key="s.value" :value="s.value">
+              {{ s.label }}
+            </el-radio-button>
+          </el-radio-group>
+        </div>
+        <p class="hint">
+          <strong>时段</strong>用来区分同一天的早、中、晚——一天可以记多条，
+          每条各写各的。选「全天」表示这不是某个具体时刻的感受，而是对这一天的整体印象。
+        </p>
       </div>
 
-      <div class="field slider-field">
+      <div class="field">
         <label>
-          心情分数
-          <span class="score-badge">{{ form.moodScore }} · {{ scoreLabel }}</span>
+          此刻的心情
+          <span v-if="currentCategoryName" class="score-badge">{{ currentCategoryName }}</span>
         </label>
-        <el-slider v-model="form.moodScore" :min="1" :max="10" :step="1" show-stops />
-        <span class="axis"><span>1 很低</span><span>10 很好</span></span>
+        <div v-loading="categoriesLoading" class="chips">
+          <button
+            v-for="c in categories"
+            :key="c.id"
+            type="button"
+            class="chip"
+            :class="{ active: form.emotionId === c.id }"
+            @click="pickCategory(c.id)"
+          >
+            {{ c.name }}
+          </button>
+          <span v-if="!categoriesLoading && !categories.length" class="tip">
+            情绪列表没加载出来，请刷新页面重试。
+          </span>
+        </div>
+        <p class="hint">
+          <strong>大类</strong>是「大致朝哪个方向」——愉快、平静、低落、烦躁、焦虑、疲惫、愤怒、羞耻。
+          选不出来也不必勉强，挑一个最接近的就行，这里没有正确答案。
+        </p>
+      </div>
+
+      <div v-if="currentWords.length" class="field">
+        <label>
+          更具体一点
+          <span class="tip">选填，想不出合适的词就跳过</span>
+        </label>
+        <div class="chips">
+          <button
+            v-for="w in currentWords"
+            :key="w.id"
+            type="button"
+            class="chip subtle"
+            :class="{ active: form.emotionWord === w.name }"
+            @click="pickWord(w.name)"
+          >
+            {{ w.name }}
+          </button>
+        </div>
+        <p class="hint">
+          <strong>细分情绪词</strong>是对大类的进一步说明。比如大类选了「焦虑」，
+          这里可以点「心慌」「脑子停不下来」。再点一次可以取消选择。
+        </p>
       </div>
 
       <div class="field slider-field">
         <label>
           感受强度
-          <span class="score-badge muted">{{ form.intensity }}</span>
+          <span class="score-badge muted">{{ form.intensity }} · {{ intensityLabel }}</span>
         </label>
-        <el-slider v-model="form.intensity" :min="1" :max="10" :step="1" show-stops />
-        <span class="axis"><span>1 轻微</span><span>10 强烈</span></span>
+        <el-slider v-model="form.intensity" :min="0" :max="100" :step="5" />
+        <span class="axis"><span>0 几乎没感觉</span><span>100 占满注意力</span></span>
         <p class="hint">
-          分数表示「好不好」，强度表示「有多强烈」。两者独立：
-          可以是「分数低但强度也低」（淡淡的低落），也可以是「分数高但强度很高」（非常兴奋）。
+          <strong>强度</strong>问的是「这个感受有多强烈」，与它是好是坏无关。
+          同样是焦虑，轻微的分心算 30，坐立难安算 80。
         </p>
       </div>
 
@@ -165,7 +316,7 @@ onMounted(load)
         <el-button type="primary" :loading="submitting" :disabled="!canSubmit" @click="submit">
           保存记录
         </el-button>
-        <span class="privacy">记录内容加密存储，不用于训练模型。</span>
+        <span class="privacy">记录内容仅自己可见，不用于训练模型。</span>
       </div>
     </section>
 
@@ -180,8 +331,10 @@ onMounted(load)
         <article v-for="row in list" :key="row.id" class="item">
           <div class="item-left">
             <span class="date">{{ row.recordDate }}</span>
-            <span class="score" :class="row.moodScore >= 7 ? 'good' : row.moodScore >= 4 ? 'mid' : 'low'">
-              {{ row.moodScore }}
+            <span class="slot">{{ row.slotLabel || row.slot }}</span>
+            <span class="emotion">
+              {{ row.emotionName || '未分类' }}
+              <em v-if="row.emotionWord" class="word">· {{ row.emotionWord }}</em>
             </span>
             <span class="intensity">强度 {{ row.intensity }}</span>
           </div>
@@ -242,6 +395,67 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: var(--tide-space-2);
+}
+
+/* 日期与时段并排：两者都是「这条记录属于什么时候」，放一行读起来是一件事 */
+.row-field .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tide-space-3);
+}
+
+/*
+  情绪按钮用 flex-wrap 而不是固定列数的 grid：
+  大类的字号可能从 2 字到 3 字不等，固定列宽会让「烦躁」和「焦虑」看起来
+  间距不一样；让按钮自己按内容定宽、按容器换行，视觉上更整齐。
+*/
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tide-space-2);
+  min-height: 32px;
+}
+
+.chip {
+  padding: 5px 14px;
+  border: 1px solid var(--tide-border);
+  border-radius: 999px;
+  font-size: var(--tide-font-sm);
+  color: var(--tide-text);
+  background: var(--tide-surface);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.chip:hover {
+  border-color: var(--tide-primary);
+  color: var(--tide-primary);
+}
+
+.chip.active {
+  border-color: var(--tide-primary);
+  color: #fff;
+  background: var(--tide-primary);
+}
+
+/* 细分词视觉上比大类轻一档，避免两级看起来同样重要 */
+.chip.subtle {
+  font-size: 12px;
+  padding: 4px 12px;
+  color: var(--tide-text-muted);
+}
+
+.chip.subtle.active {
+  color: #fff;
+  background: color-mix(in srgb, var(--tide-primary) 78%, #000);
+  border-color: transparent;
+}
+
+.tip {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--tide-text-muted);
 }
 
 .field > label {
@@ -341,19 +555,27 @@ onMounted(load)
   font-variant-numeric: tabular-nums;
 }
 
-.score {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  font-size: var(--tide-font-sm);
-  font-weight: 600;
+/* 时段是个小标签，弱化处理：它是分组信息，不是情绪本身 */
+.slot {
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--tide-text-muted);
+  background: color-mix(in srgb, var(--tide-text-muted) 10%, transparent);
 }
 
-.score.good { color: var(--tide-success); background: color-mix(in srgb, var(--tide-success) 14%, transparent); }
-.score.mid { color: var(--tide-warn); background: color-mix(in srgb, var(--tide-warn) 14%, transparent); }
-.score.low { color: var(--tide-danger); background: color-mix(in srgb, var(--tide-danger) 14%, transparent); }
+.emotion {
+  font-size: var(--tide-font-sm);
+  font-weight: 600;
+  color: var(--tide-text);
+}
+
+/* 细分词用斜体弱化，让「大类 + 细分」读起来有主次 */
+.emotion .word {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--tide-text-muted);
+}
 
 .intensity {
   font-size: 12px;

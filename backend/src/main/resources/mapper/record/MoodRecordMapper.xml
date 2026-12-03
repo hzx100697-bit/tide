@@ -9,15 +9,22 @@
       症状是「列表有值、详情没有」，极难定位。
     -->
     <sql id="cols">
-        id, user_id, record_date, mood_score, intensity, note,
-        created_at, updated_at, deleted, version
+        id, user_id, record_date, emotion_id, emotion_word, slot, is_primary,
+        mood_score, intensity, note, created_at, updated_at, deleted, version
     </sql>
 
+    <!--
+      mood_score 由 Service 从情绪大类折算后传入，不由前端提交。
+      slot 与 is_primary 都显式写入：依赖数据库默认值会让「哪天改了默认值」
+      变成一次静默的行为变更，而显式写清楚则改动必须落在代码里。
+    -->
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO mood_record
-            (user_id, record_date, mood_score, intensity, note, deleted, version)
+            (user_id, record_date, emotion_id, emotion_word, slot, is_primary,
+             mood_score, intensity, note, deleted, version)
         VALUES
-            (#{userId}, #{recordDate}, #{moodScore}, #{intensity}, #{note}, 0, 0)
+            (#{userId}, #{recordDate}, #{emotionId}, #{emotionWord}, #{slot}, #{isPrimary},
+             #{moodScore}, #{intensity}, #{note}, 0, 0)
     </insert>
 
     <select id="selectPage" resultType="com.tide.module.record.entity.MoodRecord">
@@ -34,10 +41,16 @@
         WHERE user_id = #{userId} AND deleted = 0
     </select>
 
-    <select id="selectByUserAndDate" resultType="com.tide.module.record.entity.MoodRecord">
+    <!--
+      带 slot：一天可有多条，重复判定必须落到「日期 + 时段」这一粒度上。
+    -->
+    <select id="selectByUserDateSlot" resultType="com.tide.module.record.entity.MoodRecord">
         SELECT <include refid="cols"/>
         FROM mood_record
-        WHERE user_id = #{userId} AND record_date = #{recordDate} AND deleted = 0
+        WHERE user_id = #{userId}
+          AND record_date = #{recordDate}
+          AND slot = #{slot}
+          AND deleted = 0
         LIMIT 1
     </select>
 
@@ -53,7 +66,7 @@
         WHERE user_id = #{userId}
           AND deleted = 0
           AND record_date &gt;= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
-        ORDER BY record_date DESC
+        ORDER BY record_date DESC, id DESC
     </select>
 
     <!--

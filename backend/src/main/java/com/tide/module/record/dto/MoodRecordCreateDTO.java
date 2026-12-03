@@ -12,9 +12,18 @@ import java.time.LocalDate;
 /**
  * 新建心情记录入参（FR-09）。
  *
+ * <p>四个维度对应需求书原文：
+ * <ol>
+ *   <li>{@code emotionId} —— 心情大类，必填</li>
+ *   <li>{@code emotionWord} —— 细分情绪词，选填</li>
+ *   <li>{@code intensity} —— 强度 0~100，必填</li>
+ *   <li>{@code note} —— 文字备注，选填</li>
+ * </ol>
+ *
  * <p>校验只做「格式与范围」，不判断业务含义：
- * 日期是否未来、当天是否已存在，都属于业务规则，在 Service 里判断——
- * 因为 Bean Validation 拿不到数据库，也无法给出「该日期已有记录」这类提示。
+ * 日期是否未来、emotionId 是否真是大类、该时段是否已有记录，
+ * 都属于业务规则，在 Service 里判断——因为 Bean Validation 拿不到数据库，
+ * 也无法给出「这个时段已有记录」这类需要查库才能确定的提示。
  */
 @Data
 public class MoodRecordCreateDTO {
@@ -23,14 +32,45 @@ public class MoodRecordCreateDTO {
     @PastOrPresent(message = "不能记录未来的日期")
     private LocalDate recordDate;
 
-    @NotNull(message = "请选择心情分数")
-    @Min(value = 1, message = "分数最低为 1")
-    @Max(value = 10, message = "分数最高为 10")
-    private Integer moodScore;
+    /**
+     * 情绪大类 id。
+     *
+     * <p>必填，且 Service 会校验它指向的确实是一个大类（parent_id 为 NULL）。
+     * 若允许用户传细分词的 id，同一条记录就会既「属于焦虑大类」又「本身就是心慌」，
+     * 大类与细分词的关系变得二义，统计时无法判断该按哪个汇总。
+     */
+    @NotNull(message = "请选择心情大类")
+    private Long emotionId;
 
-    @NotNull(message = "请选择感受强度")
-    @Min(value = 1, message = "强度最低为 1")
-    @Max(value = 10, message = "强度最高为 10")
+    /**
+     * 细分情绪词，如「心慌」。
+     *
+     * <p>存文本而不是 id，是允许用户用字典外的词描述自己。
+     * 但长度限制到 32，与数据库列一致——放太长会让列表页排版崩掉，
+     * 而这种内容多半是误粘贴。
+     */
+    @Size(max = 32, message = "情绪词最多 32 个字")
+    private String emotionWord;
+
+    /**
+     * 时段：MORNING / NOON / EVENING / DAY。
+     *
+     * <p>不传时由 Service 按当前时间猜一个，而不是报错——用户只是想快速记一笔时，
+     * 逼他先选时段是多余的负担。填空串也走同样的兜底逻辑。
+     */
+    @Size(max = 16, message = "时段参数不合法")
+    private String slot;
+
+    /**
+     * 强度 0~100。
+     *
+     * <p>为什么下限是 0 而不是 1：FR-09 原文写的是 0~100。
+     * 0 有实际含义——「选了某个情绪，但几乎感觉不到」，
+     * 这与「没记录」不同，前者是一条真实数据，会计入当日情绪分布。
+     */
+    @NotNull(message = "请选择情绪强度")
+    @Min(value = 0, message = "强度最低为 0")
+    @Max(value = 100, message = "强度最高为 100")
     private Integer intensity;
 
     /**

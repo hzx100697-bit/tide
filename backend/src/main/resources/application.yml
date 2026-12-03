@@ -106,6 +106,15 @@ security:
 
 # ---------- 业务参数（B.10：需热更新的走这里，生产可改存 sys_config） ----------
 tide:
+  cache:
+    # 配额与令牌黑名单的存储介质：redis | memory
+    #
+    # redis（默认）：多实例共享计数，重启不丢黑名单。生产必须用这个。
+    # memory：单实例 AtomicInteger + ConcurrentHashMap，仅供本机开发。
+    #   缺陷明确——多实例下配额上限被乘以实例数；重启后黑名单清空、
+    #   已登出的令牌会重新生效直到自然过期。
+    # 本机未安装 Redis 时启动会报 Connection refused，把它改成 memory 即可。
+    store: ${CACHE_STORE:memory}
   self-index:
     enabled: true
   chat:

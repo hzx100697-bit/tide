@@ -5,6 +5,13 @@
 
 USE tide;
 
+-- 必须显式声明字符集。
+-- 缺这一行时，mysql 客户端按 connection 默认字符集（常见 latin1 或 gbk）解读
+-- 本文件的 UTF-8 中文，中文会被当成 2~3 倍长度的字节，报
+-- ERROR 1406 Data too long for column 'definition'。
+-- 注意这与「字段真的太短」是两回事：VARCHAR(512) 装 20 个汉字绰绰有余。
+SET NAMES utf8mb4;
+
 -- 10 类认知扭曲。code 与自助索引 SelfIndexService 中的 dist_* 编码保持一致，
 -- 便于从索引点击直接跳到学习库详情。
 INSERT INTO distortion_tag (code, name, definition, example, practice, sort_no) VALUES

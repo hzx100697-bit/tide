@@ -1,26 +1,23 @@
 package com.tide.web.interceptor;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.concurrent.TimeUnit;
 
-/**
- * JWT 黑名单（8.2 节）。
- *
- * <p>JWT 无状态的代价是「签发后无法主动作废」。用黑名单弥补：
- * 登出、改密码、异常登录时把 jti 写入，TTL 取该令牌的剩余有效期——
- * 令牌过期后即便在黑名单里也无效，长期保留只会白占内存。
- */
+/** Redis 令牌黑名单（生产用）。多实例共享，重启不丢。 */
 @Service
 @RequiredArgsConstructor
-public class TokenBlacklistService {
+@ConditionalOnProperty(name = "tide.cache.store", havingValue = "redis", matchIfMissing = true)
+public class RedisTokenBlacklist implements TokenBlacklist {
 
     private static final String PREFIX = "jwt:blacklist:";
 
     private final StringRedisTemplate redis;
 
+    @Override
     public void blacklist(String jti, long remainingSeconds) {
         if (jti == null || remainingSeconds <= 0) {
             return;
@@ -28,6 +25,7 @@ public class TokenBlacklistService {
         redis.opsForValue().set(PREFIX + jti, "1", remainingSeconds, TimeUnit.SECONDS);
     }
 
+    @Override
     public boolean isBlacklisted(String jti) {
         return Boolean.TRUE.equals(redis.hasKey(PREFIX + jti));
     }

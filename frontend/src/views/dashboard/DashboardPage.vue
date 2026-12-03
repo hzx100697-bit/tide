@@ -80,10 +80,26 @@ function go(name: string) {
 }
 
 /** 情绪分档只用于着色，不参与任何计算或判定 */
-function scoreClass(score: number) {
-  if (score >= 7) return 'good'
-  if (score >= 4) return 'mid'
-  return 'low'
+/**
+ * 情绪大类的「色调」，只用于列表里的一点点视觉区分。
+ *
+ * <p>用大类的 code 而不是情绪名来分类，是因为文案可能被调整（「烦躁」改成「心烦」），
+ * 而 code 是稳定的。这里的 3 个色调不是「好坏判断」——
+ * 焦虑和低落都归为 low，不是因为它们「不好」，而是因为它们需要更安静的视觉重量。
+ */
+/**
+ * 情绪大类的视觉色调，只做轻微区分，不作任何「好坏」判断。
+ *
+ * <p>按中文名匹配而不是按 id 或 code 匹配：id 换库会变；
+ * 而 code 后端没在列表接口里返回，为一个装饰性类名多加一个字段不划算。
+ * 名称匹配不上时统一返回 mid（中性），因此新增大类不会出现无样式的元素。
+ */
+function toneClass(r: MoodRecordVO) {
+  const name = r.emotionName || ''
+  if (name === '愉快' || name === '平静') return 'good'
+  if (name === '疲惫') return 'mid'
+  if (['低落', '烦躁', '焦虑', '愤怒', '羞耻'].includes(name)) return 'low'
+  return 'mid'
 }
 </script>
 
@@ -160,7 +176,10 @@ function scoreClass(score: number) {
         </div>
         <div v-for="r in recent" :key="r.id" class="row">
           <span class="date">{{ r.recordDate }}</span>
-          <span class="score" :class="scoreClass(r.moodScore)">{{ r.moodScore }}</span>
+          <span class="emotion" :class="toneClass(r)">
+            {{ r.emotionName || '未分类' }}
+            <em v-if="r.emotionWord">{{ r.emotionWord }}</em>
+          </span>
           <span class="note">{{ r.note || '（未写备注）' }}</span>
         </div>
       </div>
@@ -341,7 +360,7 @@ function scoreClass(score: number) {
 
 .row {
   display: grid;
-  grid-template-columns: 96px 44px 1fr;
+  grid-template-columns: 96px 88px 1fr;
   align-items: center;
   gap: var(--tide-space-2);
   padding: 8px var(--tide-space-3);
@@ -356,19 +375,33 @@ function scoreClass(score: number) {
   font-variant-numeric: tabular-nums;
 }
 
-.score {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
+/*
+  情绪标签：大类名实心、细分词浅色跟在后面。
+  不用固定宽度的方块（原来的做法是显示一个数字），因为「焦虑」是 2~3 个字，
+  宽度不固定，用内联标签比定宽方块更自然。
+*/
+.emotion {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.score.good { color: var(--tide-success); background: color-mix(in srgb, var(--tide-success) 14%, transparent); }
-.score.mid { color: var(--tide-warn); background: color-mix(in srgb, var(--tide-warn) 14%, transparent); }
-.score.low { color: var(--tide-danger); background: color-mix(in srgb, var(--tide-danger) 14%, transparent); }
+.emotion em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.emotion.good { color: var(--tide-success); background: color-mix(in srgb, var(--tide-success) 14%, transparent); }
+.emotion.mid { color: var(--tide-warn); background: color-mix(in srgb, var(--tide-warn) 14%, transparent); }
+.emotion.low { color: var(--tide-danger); background: color-mix(in srgb, var(--tide-danger) 14%, transparent); }
 
 .note {
   overflow: hidden;

@@ -29,8 +29,26 @@ function keyOf(d: Date) {
 
 const byDate = computed(() => {
   const m = new Map<string, MoodRecordVO>()
-  // 同一天只保留最后一条，日历格子只显示一个数字
-  records.value.forEach((r) => m.set(r.recordDate, r))
+  /*
+    同一天可能有多条记录（FR-09 允许早/中/晚各一条），而日历一格只能显示一个。
+    取「强度最大的那条」作为代表，而不是「最后一条」：
+    一天的基调通常由最强烈的那个感受决定，晚上随手记的「还行」不该盖掉
+    早上那场很重的焦虑。强度相同时保留先到的（列表按日期倒序、id 倒序，
+    即当天最新的一条），保证渲染稳定、不会因刷新顺序变化而跳动。
+  */
+  records.value.forEach((r) => {
+    const prev = m.get(r.recordDate)
+    if (!prev || r.intensity > prev.intensity) {
+      m.set(r.recordDate, r)
+    }
+  })
+  return m
+})
+
+/** 当天共有几条记录，用于格子里显示一个小小的「+N」 */
+const countByDate = computed(() => {
+  const m = new Map<string, number>()
+  records.value.forEach((r) => m.set(r.recordDate, (m.get(r.recordDate) ?? 0) + 1))
   return m
 })
 
@@ -66,14 +84,30 @@ const cells = computed(() => {
 const summary = computed(() => {
   const inMonth = cells.value.filter((c) => c.inMonth && c.record)
   if (!inMonth.length) return null
-  const scores = inMonth.map((c) => c.record!.moodScore)
-  const avg = scores.reduce((a, b) => a + b, 0) / scores.length
-  return {
-    days: inMonth.length,
-    avg: avg.toFixed(1),
-    high: Math.max(...scores),
-    low: Math.min(...scores)
-  }
+
+  const days = inMonth.length
+  // 强度均值：替代原来的分数均值。分数已由大类折算而来，是派生值，
+  // 而强度才是用户真实填的东西，用它概括「这个月有多用力」更诚实。
+  const avgIntensity = Math.round(
+    inMonth.reduce((a, c) => a + c.record!.intensity, 0) / days
+  )
+
+  // 出现最多的大类，作为「本月最常出现的情绪」
+  const freq = new Map<string, number>()
+  inMonth.forEach((c) => {
+    const k = c.record!.emotionName || '未分类'
+    freq.set(k, (freq.get(k) ?? 0) + 1)
+  })
+  let topName = ''
+  let topCount = 0
+  freq.forEach((n, k) => {
+    if (n > topCount) {
+      topCount = n
+      topName = k
+    }
+  })
+
+  return { days, avgIntensity, topName, topCount }
 })
 
 function prevMonth() {
@@ -88,14 +122,21 @@ function goToday() {
   cursor.value = new Date()
 }
 
+/**
+ * 格子着色。按情绪大类分三档，而不是按分数分档。
+ *
+ * <p>这里刻意不做「越绿越好」的渐变：颜色只用来区分情绪方向，
+ * 不是评分。用户不该从日历上读出「这个月我不及格」。
+ */
 function cellClass(c: { inMonth: boolean; isToday: boolean; record: MoodRecordVO | null }) {
+  const name = c.record?.emotionName || ''
   return {
     dim: !c.inMonth,
     today: c.isToday,
     'has-record': !!c.record,
-    good: !!c.record && c.record.moodScore >= 7,
-    mid: !!c.record && c.record.moodScore >= 4 && c.record.moodScore < 7,
-    low: !!c.record && c.record.moodScore < 4
+    good: name === '愉快' || name === '平静',
+    mid: name === '疲惫',
+    low: ['低落', '烦躁', '焦虑', '愤怒', '羞耻'].includes(name)
   }
 }
 
@@ -145,7 +186,13 @@ onMounted(load)
       <div class="grid">
         <div v-for="c in cells" :key="c.key" class="cell" :class="cellClass(c)">
           <span class="day">{{ c.day }}</span>
-          <span v-if="c.record" class="score">{{ c.record.moodScore }}</span>
+          <template v-if="c.record">
+            <span class="emotion-name">{{ c.record.emotionName || '—' }}</span>
+            <!-- 当天有多条时给个提示，避免用户以为只剩一条 -->
+            <span v-if="(countByDate.get(c.key) ?? 0) > 1" class="more">
+              +{{ (countByDate.get(c.key) ?? 1) - 1 }}
+            </span>
+          </template>
         </div>
       </div>
     </section>
@@ -158,21 +205,17 @@ onMounted(load)
           <span class="label">天有记录</span>
         </div>
         <div class="stat">
-          <span class="num">{{ summary.avg }}</span>
-          <span class="label">平均分数</span>
+          <span class="num">{{ summary.avgIntensity }}</span>
+          <span class="label">平均强度</span>
         </div>
         <div class="stat">
-          <span class="num">{{ summary.high }}</span>
-          <span class="label">最高</span>
-        </div>
-        <div class="stat">
-          <span class="num">{{ summary.low }}</span>
-          <span class="label">最低</span>
+          <span class="num">{{ summary.topName || '—' }}</span>
+          <span class="label">出现最多（{{ summary.topCount }} 天）</span>
         </div>
       </div>
       <p class="disclaimer">
         这些数字只用于回顾，不构成任何评估或诊断。情绪有起伏是常态，
-        平均分低不等于状态差，记录天数少也不代表没在努力。
+        平均强度高不等于状态差，记录天数少也不代表没在努力。
       </p>
     </section>
 
@@ -295,10 +338,29 @@ onMounted(load)
   font-variant-numeric: tabular-nums;
 }
 
-.score {
-  font-size: var(--tide-font-sm);
+/*
+  格子里显示情绪名而不是数字。
+  数字需要用户记住「几分代表什么」，而「焦虑」两个字直接可读；
+  代价是字号必须小，所以限制宽度并允许省略，避免把 2×3 的格子撑变形。
+*/
+.emotion-name {
+  max-width: 100%;
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
   font-weight: 600;
   color: var(--tide-text);
+}
+
+/* 同日多条时的小角标 */
+.more {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 10px;
+  color: var(--tide-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
