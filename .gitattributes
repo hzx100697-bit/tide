@@ -1,0 +1,45 @@
+# 统一行尾：仓库内存 LF，检出时按平台转换。
+#
+# 不写这一行的后果已经出现过一次：我用脚本重写了 ColorNameLibrary.java，
+# 那一次写入的是 LF，而 Windows 上 Git 默认 autocrlf=true 会把它转成 CRLF。
+# 于是同一个文件在本地与远端算出不同的 blob sha，
+# 看起来像「推错了」，实际内容完全一致——排查花了很久。
+#
+# 明确约定后，任何人 clone 下来的文件在 Git 眼里都是同一份。
+
+# 源码与文本：入库 LF
+*.java      text eol=lf
+*.xml       text eol=lf
+*.yml       text eol=lf
+*.yaml      text eol=lf
+*.properties text eol=lf
+*.sql       text eol=lf
+*.md        text eol=lf
+*.ts        text eol=lf
+*.js        text eol=lf
+*.vue       text eol=lf
+*.css       text eol=lf
+*.json      text eol=lf
+*.html      text eol=lf
+*.mjs       text eol=lf
+
+# Windows 脚本按 CRLF（这些工具对行尾敏感）
+*.bat       text eol=crlf
+*.cmd       text eol=crlf
+*.ps1       text eol=crlf
+
+# 二进制：不做任何转换，否则 Git 会尝试当文本处理，可能损坏文件
+*.jar       binary
+*.png       binary
+*.jpg       binary
+*.jpeg      binary
+*.gif       binary
+*.ico       binary
+*.pdf       binary
+*.docx      binary
+*.doc       binary
+*.xlsx      binary
+*.pptx      binary
+*.woff      binary
+*.woff2     binary
+*.ttf       binary
