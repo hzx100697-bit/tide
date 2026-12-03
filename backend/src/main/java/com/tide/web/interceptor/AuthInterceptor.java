@@ -35,12 +35,21 @@ public class AuthInterceptor implements HandlerInterceptor {
     private final ObjectMapper objectMapper;
     private final TokenBlacklistService blacklistService;
 
-    /** 无需登录即可访问的公开路径前缀 */
+    /**
+     * 无需登录即可访问的公开路径前缀。
+     *
+     * <p>加入 {@code /api/v1/self-help-index} 的理由值得说明：
+     * 它是 AI 故障时的<b>降级路径</b>，而登录态同样会失效。
+     * 若降级路径本身要求登录，就会出现「AI 挂了、token 也过期了，用户什么都用不了」——
+     * 降级路径不能依赖可能失效的东西。该接口只返回静态公共知识（情绪词、认知扭曲、练习入口），
+     * 不含任何用户数据，匿名开放无数据风险。
+     */
     private static final Set<String> PUBLIC_PREFIX = Set.of(
             "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/token",
             "/api/v1/auth/password/forgot", "/api/v1/auth/guest",
             "/api/v1/vip/plans", "/api/v1/vip/features",
             "/api/v1/themes", "/api/v1/wallpapers",
+            "/api/v1/self-help-index",
             "/actuator", "/error"
     );
 
