@@ -35,7 +35,18 @@ public enum ErrorCode {
     CONTENT_BLOCKED("CONTENT_BLOCKED", "该内容不符合安全规范", HttpStatus.BAD_REQUEST),
 
     ORDER_STATE_INVALID("ORDER_STATE_INVALID", "订单状态已变更", HttpStatus.CONFLICT),
-    DUPLICATE_RECORD("DUPLICATE_RECORD", "该日期已有记录", HttpStatus.CONFLICT);
+    DUPLICATE_RECORD("DUPLICATE_RECORD", "该日期已有记录", HttpStatus.CONFLICT),
+
+    /**
+     * 下面三个是「请求本身不成立」，不是业务失败，也不是服务故障。
+     *
+     * <p>它们的共同点是：如果不单独声明，会掉进 Handler 的兜底分支变成 500，
+     * 于是「前端把 GET 发成了 POST」被读成「后端挂了」。这类错误值的排查成本
+     * 远高于它本身——联调时最怕的就是服务端一声不响地 500。
+     */
+    METHOD_NOT_ALLOWED("METHOD_NOT_ALLOWED", "请求方法不支持", HttpStatus.METHOD_NOT_ALLOWED),
+    UNSUPPORTED_MEDIA_TYPE("UNSUPPORTED_MEDIA_TYPE", "不支持的请求格式", HttpStatus.UNSUPPORTED_MEDIA_TYPE),
+    PAYLOAD_TOO_LARGE("PAYLOAD_TOO_LARGE", "文件超过大小限制", HttpStatus.PAYLOAD_TOO_LARGE);
 
     /** 业务码 */
     private final String code;

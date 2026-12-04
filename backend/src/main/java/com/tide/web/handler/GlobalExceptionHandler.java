@@ -7,12 +7,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingPathVariableException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -130,9 +133,43 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.fail(ErrorCode.NOT_FOUND));
     }
 
+    /**
+     * 请求方法不支持（例如把只允许 POST 的接口用 GET 调）。
+     *
+     * <p>必须单独接住：不接的话会落到兜底分支变成 500。冒烟与联调时
+     * 「方法写错」和「服务崩了」在日志里长得完全不一样，但在前端看来都是红色，
+     * 很容易把排查方向带到数据库或线程池上去。
+     */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMethodNotAllowed(HttpRequestMethodNotSupportedException e) {
+        log.warn("请求方法不支持：{}，支持 {}", e.getMethod(), e.getSupportedHttpMethods());
+        return ResponseEntity.status(ErrorCode.METHOD_NOT_ALLOWED.getStatus())
+                .body(ApiResponse.fail(ErrorCode.METHOD_NOT_ALLOWED));
+    }
+
+    /** Content-Type 不支持，例如把 JSON 接口当表单提交。 */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMediaType(HttpMediaTypeNotSupportedException e) {
+        log.warn("请求格式不支持：{}", e.getContentType());
+        return ResponseEntity.status(ErrorCode.UNSUPPORTED_MEDIA_TYPE.getStatus())
+                .body(ApiResponse.fail(ErrorCode.UNSUPPORTED_MEDIA_TYPE));
+    }
+
+    /**
+     * 上传文件超过大小限制。
+     *
+     * <p>这是 FR-14 附件上传最容易踩的一类失败：Tomcat 在读完请求头就把连接断了，
+     * 异常不一定走到 Controller，所以必须在全局接住，否则前端只看到连接被重置。
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handleTooLarge(MaxUploadSizeExceededException e) {
+        log.warn("上传文件过大：{}", e.getMessage());
+        return ResponseEntity.status(ErrorCode.PAYLOAD_TOO_LARGE.getStatus())
+                .body(ApiResponse.fail(ErrorCode.PAYLOAD_TOO_LARGE));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<ApiResponse<Void>> handleIllegalArgument(IllegalArgumentException e) {
-        log.warn("参数非法：{}", e.getMessage());
+    public ResponseEntity<ApiResponse<Void>> handleIllegalArgument(IllegalArgumentException e) {        log.warn("参数非法：{}", e.getMessage());
         String msg = (e.getMessage() == null || e.getMessage().isBlank())
                 ? "参数不合法" : e.getMessage();
         return ResponseEntity.badRequest()

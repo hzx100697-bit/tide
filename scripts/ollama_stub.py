@@ -21,6 +21,12 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 11434
 
 
 class Handler(BaseHTTPRequestHandler):
+    # 必须显式声明 1.1。BaseHTTPRequestHandler 默认是 HTTP/1.0，发完即关连接；
+    # 而 JDK HttpClient 会复用连接，撞上「服务端已经关了」的那一瞬间就抛
+    # 「HTTP/1.1 header parser received no bytes」，表现为 AI 断言偶发跳过。
+    # 真实 Ollama 也是 1.1，桩要跟着对齐，否则测出来的问题不是被测系统的问题。
+    protocol_version = "HTTP/1.1"
+
     def _json(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)

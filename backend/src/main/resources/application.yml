@@ -37,6 +37,17 @@ spring:
     date-format: yyyy-MM-dd HH:mm:ss
     default-property-inclusion: non_null
 
+  # 附件上传（FR-14）。Spring 默认单文件 1MB，而业务规则允许 5MB：
+  # 不显式放开的话，1~5MB 的合法图片会在进入 Controller 之前被容器挡掉，
+  # 用户看到的不是「单文件不能超过 5MB」而是连接被重置。
+  #
+  # 容器阈值故意比业务阈值高 1MB：5~6MB 交给业务代码返回可读文案，
+  # 真的超 6MB 才由容器拦成 413。两级阈值重合会让业务里的那句提示永远打不出来。
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 20MB
+
 mybatis:
   mapper-locations: classpath:mapper/**/*.xml
   type-aliases-package: com.tide.module
