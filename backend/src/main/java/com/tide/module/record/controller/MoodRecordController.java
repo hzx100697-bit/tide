@@ -25,6 +25,7 @@ import java.util.List;
  * <p>userId <b>一律从 ThreadLocal 取，绝不从请求参数取</b>。
  * 若写成 {@code @RequestParam Long userId}，用户改个 URL 就能读别人的记录——
  * 这是最典型、也最容易被忽略的越权入口（8.1 节）。
+ * FR-09 每日心情记录
  */
 @RestController
 @RequestMapping("/api/v1/mood-records")

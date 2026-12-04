@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tide.module.diary.mapper.DiaryMapper">
+
+    <sql id="cols">
+        id, user_id, mood_record_id, title, content, background, status,
+        word_count, draft_saved_at, entry_date, created_at, updated_at, deleted, version
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO diary_entry
+            (user_id, mood_record_id, title, content, background, status,
+             word_count, draft_saved_at, entry_date, deleted, version)
+        VALUES
+            (#{userId}, #{moodRecordId}, #{title}, #{content}, #{background}, #{status},
+             #{wordCount}, #{draftSavedAt}, #{entryDate}, 0, 0)
+    </insert>
+
+    <!-- 乐观锁：WHERE 带 version。影响行数为 0 说明另一个标签页正在改，
+         这时该让用户刷新，而不是把他的输入悄悄覆盖掉 -->
+    <update id="update">
+        UPDATE diary_entry
+        SET mood_record_id = #{moodRecordId},
+            title = #{title},
+            content = #{content},
+            background = #{background},
+            status = #{status},
+            word_count = #{wordCount},
+            draft_saved_at = #{draftSavedAt},
+            entry_date = #{entryDate},
+            version = version + 1
+        WHERE user_id = #{userId}
+          AND id = #{id}
+          AND version = #{version}
+          AND deleted = 0
+    </update>
+
+    <select id="selectPage" resultType="com.tide.module.diary.entity.DiaryEntry">
+        SELECT <include refid="cols"/>
+        FROM diary_entry
+        WHERE user_id = #{userId}
+          AND deleted = 0
+          AND status = #{status}
+        ORDER BY entry_date DESC, id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countByUser" resultType="long">
+        SELECT COUNT(*)
+        FROM diary_entry
+        WHERE user_id = #{userId} AND deleted = 0 AND status = #{status}
+    </select>
+
+    <select id="selectByUserAndId" resultType="com.tide.module.diary.entity.DiaryEntry">
+        SELECT <include refid="cols"/>
+        FROM diary_entry
+        WHERE user_id = #{userId} AND id = #{id} AND deleted = 0
+    </select>
+
+    <select id="selectLatestDraft" resultType="com.tide.module.diary.entity.DiaryEntry">
+        SELECT <include refid="cols"/>
+        FROM diary_entry
+        WHERE user_id = #{userId} AND deleted = 0 AND status = 'DRAFT'
+        ORDER BY updated_at DESC, id DESC
+        LIMIT 1
+    </select>
+
+    <!--
+      日历角标：按日期区间取「有已发布日记」的那些天。
+      DISTINCT 是必要的——同一天可以有多篇日记，日历只要知道「有没有」。
+    -->
+    <select id="selectDatesWithDiary" resultType="java.time.LocalDate">
+        SELECT DISTINCT entry_date
+        FROM diary_entry
+        WHERE user_id = #{userId}
+          AND deleted = 0
+          AND status = 'PUBLISHED'
+          AND entry_date BETWEEN #{from} AND #{to}
+        ORDER BY entry_date
+    </select>
+
+    <update id="softDelete">
+        UPDATE diary_entry
+        SET deleted = 1, version = version + 1
+        WHERE user_id = #{userId}
+          AND id = #{id}
+          AND version = #{version}
+          AND deleted = 0
+    </update>
+
+    <select id="countSince" resultType="int">
+        SELECT COUNT(*)
+        FROM diary_entry
+        WHERE user_id = #{userId}
+          AND deleted = 0
+          AND status = 'PUBLISHED'
+          AND entry_date &gt;= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+    </select>
+
+    <select id="moodRecordBelongsToUser" resultType="boolean">
+        SELECT COUNT(*) > 0
+        FROM mood_record
+        WHERE id = #{moodRecordId} AND user_id = #{userId} AND deleted = 0
+    </select>
+
+    <select id="filterOwnedMoodRecordIds" resultType="long">
+        SELECT id
+        FROM mood_record
+        WHERE user_id = #{userId} AND deleted = 0
+          AND id IN
+        <foreach collection="ids" item="i" open="(" separator="," close=")">
+            #{i}
+        </foreach>
+    </select>
+
+</mapper>

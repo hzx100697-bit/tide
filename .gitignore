@@ -51,6 +51,12 @@ temp/
 uploads/
 !.gitkeep
 
+# 后端运行期产生的文件：附件与导出 zip
+backend/data/
+
+# 冒烟脚本缓存的登录令牌，不是源码
+scripts/.tok
+
 # ---------- 文档构建中间产物 ----------
 output/
 # out/ 只保留最终交付件（V1.0 的 docx 与 pdf），
@@ -64,3 +70,6 @@ docs/parts/*.tmp.md
 *.sql.gz
 *.dump
 dumps/
+
+# 后端运行期产物（从仓库根启动 jar 时落在 ./data）
+/data/

@@ -31,6 +31,9 @@ public class MemoryTokenBlacklist implements TokenBlacklist {
      */
     private final Map<String, Long> blacklist = new ConcurrentHashMap<>();
 
+    /** userId -> 失效时间点（epoch 秒） */
+    private final Map<Long, Long> userInvalidBefore = new ConcurrentHashMap<>();
+
     public MemoryTokenBlacklist() {
         log.warn("令牌黑名单使用内存实现：重启后已登出的令牌会重新生效（最长 2 小时）。"
                 + "这仅适用于本机开发，生产必须配置 tide.cache.store=redis");
@@ -59,5 +62,19 @@ public class MemoryTokenBlacklist implements TokenBlacklist {
             return false;
         }
         return true;
+    }
+
+    @Override
+    public void invalidateUserBefore(Long userId, long epochMilli) {
+        if (userId == null) {
+            return;
+        }
+        // TTL 与 Redis 实现保持一致：2 小时后在途令牌已自然过期
+        userInvalidBefore.put(userId, epochMilli);
+    }
+
+    @Override
+    public long invalidBefore(Long userId) {
+        return userId == null ? 0L : userInvalidBefore.getOrDefault(userId, 0L);
     }
 }

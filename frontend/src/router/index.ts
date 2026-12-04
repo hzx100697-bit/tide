@@ -26,6 +26,20 @@ const routes: RouteRecordRaw[] = [
     meta: { public: true }
   },
   {
+    // 监护人不是本站用户，不会登录，因此必须 public
+    path: '/guardian-consent',
+    name: 'guardian-consent',
+    component: () => import('@/views/account/GuardianConsentPage.vue'),
+    meta: { public: true, title: '监护人确认' }
+  },
+  {
+    // SOS 单列在布局之外：危机页面不该出现导航栏分散注意力，也少一层依赖
+    path: '/sos',
+    name: 'sos',
+    component: () => import('@/views/safety/SOSPage.vue'),
+    meta: { title: 'SOS' }
+  },
+  {
     path: '/',
     component: () => import('@/components/layout/AppLayout.vue'),
     children: [
@@ -48,16 +62,46 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '日历' }
       },
       {
+        path: 'record/sleep',
+        name: 'sleep',
+        component: () => import('@/views/record/SleepPage.vue'),
+        meta: { title: '睡眠' }
+      },
+      {
+        path: 'diary',
+        name: 'diary',
+        component: () => import('@/views/diary/DiaryPage.vue'),
+        meta: { title: '日记' }
+      },
+      {
         path: 'exercise',
         name: 'exercise',
         component: () => import('@/views/exercise/ExercisePage.vue'),
         meta: { title: 'CBT 练习' }
       },
       {
+        path: 'exercise/thought-record',
+        name: 'thought-record',
+        component: () => import('@/views/exercise/ThoughtRecordPage.vue'),
+        meta: { title: '七栏思维记录' }
+      },
+      {
         path: 'exercise/self-index',
         name: 'self-index',
         component: () => import('@/views/exercise/SelfIndexPage.vue'),
         meta: { title: '自助索引' }
+      },
+      {
+        path: 'exercise/activities',
+        name: 'activities',
+        component: () => import('@/views/exercise/ActivityPage.vue'),
+        meta: { title: '行为激活' }
+      },
+      {
+        path: 'exercise/scenarios',
+        name: 'scenarios',
+        component: () => import('@/views/exercise/ScenarioPage.vue'),
+        meta: { title: '情景练习' }
       },
       {
         path: 'assessment',
@@ -70,6 +114,18 @@ const routes: RouteRecordRaw[] = [
         name: 'ai',
         component: () => import('@/views/ai/ChatPage.vue'),
         meta: { title: 'AI 陪伴' }
+      },
+      {
+        path: 'ai/insights',
+        name: 'insights',
+        component: () => import('@/views/ai/InsightPage.vue'),
+        meta: { title: '洞察与报告' }
+      },
+      {
+        path: 'ai/knowledge',
+        name: 'knowledge-ask',
+        component: () => import('@/views/ai/KnowledgeAskPage.vue'),
+        meta: { title: '知识库问答' }
       },
       {
         path: 'safety',
@@ -94,6 +150,37 @@ const routes: RouteRecordRaw[] = [
         name: 'profile',
         component: () => import('@/views/profile/ProfilePage.vue'),
         meta: { title: '我的' }
+      },
+      {
+        path: 'account/security',
+        name: 'security',
+        component: () => import('@/views/account/SecurityPage.vue'),
+        meta: { title: '账号与安全' }
+      },
+      {
+        path: 'account/consent',
+        name: 'consent',
+        component: () => import('@/views/account/ConsentPage.vue'),
+        meta: { title: '知情同意' }
+      },
+      {
+        path: 'member',
+        name: 'member',
+        component: () => import('@/views/member/MemberPage.vue'),
+        meta: { title: '会员中心' }
+      },
+      {
+        path: 'guardian',
+        name: 'guardian',
+        component: () => import('@/views/guardian/GuardianPage.vue'),
+        meta: { title: '监护' }
+      },
+      {
+        path: 'admin',
+        name: 'admin',
+        component: () => import('@/views/admin/AdminPage.vue'),
+        // 前端只做「隐藏入口」，真正的权限校验在 AdminController.requireAdmin()
+        meta: { title: '管理端', role: 'ADMIN' }
       }
     ]
   },
@@ -117,6 +204,10 @@ router.beforeEach((to) => {
   if (!auth.isLogin) {
     // 带上原路径，登录后跳回
     return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  // 角色门禁：只挡前端误入，后端每个管理接口都会再校验一次
+  if (to.meta.role && to.meta.role !== auth.role) {
+    return { name: 'dashboard' }
   }
   return true
 })

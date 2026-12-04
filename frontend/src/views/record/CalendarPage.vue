@@ -1,175 +1,156 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
-import { recordApi, type MoodRecordVO } from '@/api'
-import TideSea from '@/components/color/TideSea.vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { calendarApi } from '@/api'
 
 /**
- * 日历视图（FR-09）。
+ * FR-11 日历视图 + FR-12 纪念日 + FR-18 聚合展示。
  *
- * 关键决定：空白日不参与任何着色，也不显示「未记录」的提示文案。
- * 若把空白渲染成灰色，用户会把「没记录」读成「那天不好」，
- * 而事实上只是没打开应用。记录工具不应制造负罪感，这会让用户彻底放弃记录。
+ * 关键实现点：日期字符串一律用本地时区拼（y-m-d），
+ * 不用 toISOString().slice(0,10) —— 东八区 00:00~08:00 会被算成前一天，
+ * 表现为「今天记的心情出现在昨天格子里」。
  *
- * 因此本页只有两种状态：有记录（按分数着色）、无记录（留白，无任何标记）。
+ * 空白日不填灰底色：把「没记录」渲染成灰色，用户会读成「那天不好」，
+ * 而事实上只是没打开应用。记录工具不应制造负罪感。
  */
 
-const router = useRouter()
-
-const records = ref<MoodRecordVO[]>([])
 const loading = ref(false)
-const cursor = ref(new Date())
+const year = ref(new Date().getFullYear())
+const month = ref(new Date().getMonth() + 1)
+const granularity = ref<'MONTH' | 'YEAR'>('MONTH')
+const data = ref<any>({ days: [], summary: {}, countdown: {} })
+const dayData = ref<Record<string, any>>({})
+const yearData = ref<any>({ months: [] })
 
-/** 以 userId 无关的本地日期为准，避免 UTC 偏移把凌晨记录算到前一天 */
-function keyOf(d: Date) {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
+const dialog = ref(false)
+const editing = ref<any>(null)
+const form = ref<any>({
+  title: '',
+  eventDate: fmt(new Date()),
+  repeatYearly: true,
+  icon: '🎂',
+  bgColor: '#E8A87C',
+  note: ''
+})
+const ICONS = ['🎂', '💗', '🎁', '⭐', '✈️', '🎓', '🏠', '🐾', '🌊', '🌙', '🍀', '🎉']
+
+function fmt(d: Date) {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
-const byDate = computed(() => {
-  const m = new Map<string, MoodRecordVO>()
-  /*
-    同一天可能有多条记录（FR-09 允许早/中/晚各一条），而日历一格只能显示一个。
-    取「强度最大的那条」作为代表，而不是「最后一条」：
-    一天的基调通常由最强烈的那个感受决定，晚上随手记的「还行」不该盖掉
-    早上那场很重的焦虑。
+const todayStr = fmt(new Date())
 
-    【有色彩者优先】
-    光看强度会出一个难看的结果：早上记了颜色（强度 50）、晚上没记颜色（强度 80），
-    日历上这一格就变成没有海面的纯文字格，用户会以为「那天没选颜色」。
-    所以先按「有没有色彩」分层，同层内再比强度。
-    强度相同时保留先到的，保证渲染稳定，不会因刷新顺序变化而跳动。
-  */
-  records.value.forEach((r) => {
-    const prev = m.get(r.recordDate)
-    if (!prev) {
-      m.set(r.recordDate, r)
-      return
-    }
-    const rHas = !!r.color
-    const prevHas = !!prev.color
-    if (rHas !== prevHas) {
-      if (rHas) m.set(r.recordDate, r)
-      return
-    }
-    if (r.intensity > prev.intensity) {
-      m.set(r.recordDate, r)
-    }
-  })
-  return m
+/** 月历前置空白：周一为一周起点 */
+const leadingBlanks = computed(() => {
+  const first = new Date(year.value, month.value - 1, 1)
+  const dow = (first.getDay() + 6) % 7
+  return Array.from({ length: dow }, () => null)
 })
 
-/** 当天共有几条记录，用于格子里显示一个小小的「+N」 */
-const countByDate = computed(() => {
-  const m = new Map<string, number>()
-  records.value.forEach((r) => m.set(r.recordDate, (m.get(r.recordDate) ?? 0) + 1))
-  return m
-})
-
-const monthLabel = computed(() =>
-  `${cursor.value.getFullYear()} 年 ${cursor.value.getMonth() + 1} 月`
-)
-
-/**
- * 生成 6×7 网格。固定 42 格，行数不随月份变化，
- * 避免切换月份时页面高度跳动。
- */
-const cells = computed(() => {
-  const y = cursor.value.getFullYear()
-  const m = cursor.value.getMonth()
-  const first = new Date(y, m, 1)
-  // getDay(): 0=周日。要按周一起始，把 0 映射为 6
-  const lead = (first.getDay() + 6) % 7
-  const start = new Date(y, m, 1 - lead)
-
-  return Array.from({ length: 42 }, (_, i) => {
-    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)
-    const key = keyOf(d)
-    return {
-      key,
-      day: d.getDate(),
-      inMonth: d.getMonth() === m,
-      isToday: key === keyOf(new Date()),
-      record: byDate.value.get(key) ?? null
-    }
-  })
-})
-
-const summary = computed(() => {
-  const inMonth = cells.value.filter((c) => c.inMonth && c.record)
-  if (!inMonth.length) return null
-
-  const days = inMonth.length
-  // 强度均值：替代原来的分数均值。分数已由大类折算而来，是派生值，
-  // 而强度才是用户真实填的东西，用它概括「这个月有多用力」更诚实。
-  const avgIntensity = Math.round(
-    inMonth.reduce((a, c) => a + c.record!.intensity, 0) / days
-  )
-
-  // 出现最多的大类，作为「本月最常出现的情绪」
-  const freq = new Map<string, number>()
-  inMonth.forEach((c) => {
-    const k = c.record!.emotionName || '未分类'
-    freq.set(k, (freq.get(k) ?? 0) + 1)
-  })
-  let topName = ''
-  let topCount = 0
-  freq.forEach((n, k) => {
-    if (n > topCount) {
-      topCount = n
-      topName = k
-    }
-  })
-
-  return { days, avgIntensity, topName, topCount }
-})
-
-function prevMonth() {
-  cursor.value = new Date(cursor.value.getFullYear(), cursor.value.getMonth() - 1, 1)
-}
-
-function nextMonth() {
-  cursor.value = new Date(cursor.value.getFullYear(), cursor.value.getMonth() + 1, 1)
-}
-
-function goToday() {
-  cursor.value = new Date()
-}
-
-/**
- * 格子着色。按情绪大类分三档，而不是按分数分档。
- *
- * <p>这里刻意不做「越绿越好」的渐变：颜色只用来区分情绪方向，
- * 不是评分。用户不该从日历上读出「这个月我不及格」。
- */
-function cellClass(c: { inMonth: boolean; isToday: boolean; record: MoodRecordVO | null }) {
-  const name = c.record?.emotionName || ''
-  return {
-    dim: !c.inMonth,
-    today: c.isToday,
-    'has-record': !!c.record,
-    good: name === '愉快' || name === '平静',
-    mid: name === '疲惫',
-    low: ['低落', '烦躁', '焦虑', '愤怒', '羞耻'].includes(name)
-  }
-}
-
-function goRecord() {
-  router.push({ name: 'record' })
-}
+const cells = computed(() => [...leadingBlanks.value, ...(data.value.days ?? [])])
+const monthTitle = computed(() => `${year.value} 年 ${month.value} 月`)
+const countdown = computed(() => data.value.countdown ?? {})
 
 async function load() {
   loading.value = true
   try {
-    // 骨架阶段一次取 200 条覆盖约半年；正式实现应按月区间查询
-    const r = await recordApi.list(1, 200)
-    records.value = r.items
+    if (granularity.value === 'YEAR') {
+      yearData.value = await calendarApi.get(year.value, undefined, 'YEAR')
+      return
+    }
+    data.value = await calendarApi.get(year.value, month.value, 'MONTH')
+    const map: Record<string, any> = {}
+    for (const d of data.value.days ?? []) map[d.date] = d
+    dayData.value = map
   } catch {
-    records.value = []
+    // 请求层已提示
   } finally {
     loading.value = false
+  }
+}
+
+function shift(delta: number) {
+  if (granularity.value === 'YEAR') {
+    year.value += delta
+  } else {
+    let m = month.value + delta
+    let y = year.value
+    if (m < 1) {
+      m = 12
+      y--
+    } else if (m > 12) {
+      m = 1
+      y++
+    }
+    month.value = m
+    year.value = y
+  }
+  load()
+}
+
+function goToday() {
+  const now = new Date()
+  year.value = now.getFullYear()
+  month.value = now.getMonth() + 1
+  load()
+}
+
+watch(granularity, load)
+
+function openCreate(date?: string) {
+  editing.value = null
+  form.value = {
+    title: '',
+    eventDate: date ?? fmt(new Date()),
+    repeatYearly: true,
+    icon: '🎂',
+    bgColor: '#E8A87C',
+    note: ''
+  }
+  dialog.value = true
+}
+
+function openEdit(ev: any) {
+  editing.value = ev
+  form.value = { ...ev }
+  dialog.value = true
+}
+
+async function save() {
+  if (!form.value.title?.trim()) {
+    ElMessage.warning('请填写标题')
+    return
+  }
+  try {
+    if (editing.value) await calendarApi.update(editing.value.id, form.value)
+    else await calendarApi.create(form.value)
+    ElMessage.success('已保存')
+    dialog.value = false
+    load()
+  } catch {
+    /* 已提示 */
+  }
+}
+
+async function removeEvent(ev: any) {
+  try {
+    await ElMessageBox.confirm(`删除「${ev.title}」？`, '确认', { type: 'warning' })
+  } catch {
+    return
+  }
+  await calendarApi.remove(ev.id)
+  ElMessage.success('已删除')
+  dialog.value = false
+  load()
+}
+
+/** 点空白日直接新建纪念日；有记录的日子留给详情页处理 */
+function openDay(d: any) {
+  const cell = dayData.value[d.date]
+  if (!cell) return
+  if (!cell.moodHex && !cell.hasDiary && !cell.hasThought && !cell.hasAssessment) {
+    openCreate(d.date)
   }
 }
 
@@ -177,301 +158,229 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="calendar">
+  <div class="page" v-loading="loading">
     <header class="head">
-      <h1>日历</h1>
-      <p class="sub">
-        只有你记录过的日子才会被着色。<strong>空白只代表那天没有记录</strong>，不代表那天过得不好。
-      </p>
+      <div>
+        <h1>日历</h1>
+        <p class="sub">颜色是当天的情绪主色，角标是记录类型与纪念日</p>
+      </div>
+      <div class="actions">
+        <el-radio-group v-model="granularity" size="small">
+          <el-radio-button label="MONTH">月</el-radio-button>
+          <el-radio-button label="YEAR">年</el-radio-button>
+        </el-radio-group>
+        <el-button size="small" @click="goToday">今天</el-button>
+        <el-button type="primary" size="small" @click="openCreate()">标记纪念日</el-button>
+      </div>
     </header>
 
-    <div class="toolbar">
-      <div class="nav">
-        <el-button size="small" @click="prevMonth">上个月</el-button>
-        <span class="month">{{ monthLabel }}</span>
-        <el-button size="small" @click="nextMonth">下个月</el-button>
-        <el-button size="small" text type="primary" @click="goToday">回到今天</el-button>
+    <div v-if="countdown.next || countdown.last" class="countdown">
+      <div v-if="countdown.next" class="cd-item">
+        <span class="cd-icon">⏳</span>
+        <span>距离「{{ countdown.next.title }}」还有</span>
+        <b>{{ countdown.next.days }}</b>
+        <span>天</span>
       </div>
-      <el-button size="small" type="primary" plain @click="goRecord">写今天的记录</el-button>
+      <div v-if="countdown.last" class="cd-item last">
+        <span class="cd-icon">🕯</span>
+        <span>「{{ countdown.last.title }}」已过</span>
+        <b>{{ countdown.last.days }}</b>
+        <span>天</span>
+      </div>
     </div>
 
-    <section v-loading="loading" class="grid-wrap">
-      <div class="weekdays">
+    <div class="nav">
+      <el-button text @click="shift(-1)">‹</el-button>
+      <span class="title">{{ monthTitle }}</span>
+      <el-button text @click="shift(1)">›</el-button>
+    </div>
+
+    <template v-if="granularity === 'MONTH'">
+      <div class="week-head">
         <span v-for="w in ['一', '二', '三', '四', '五', '六', '日']" :key="w">{{ w }}</span>
       </div>
       <div class="grid">
-        <div v-for="c in cells" :key="c.key" class="cell" :class="cellClass(c)">
-          <!-- 当天有色彩时，整格铺成当天的海面；日期数字浮在上面 -->
-          <div v-if="c.record?.color" class="cell-sea">
-            <TideSea
-              :hex="c.record.color.hex"
-              :intensity="c.record.intensity"
-              :date="c.key"
-              size="sm"
-              :radius="6"
-            />
-          </div>
-
-          <span class="day" :class="{ onsea: !!c.record?.color }">{{ c.day }}</span>
-          <template v-if="c.record">
-            <span class="emotion-name" :class="{ onsea: !!c.record?.color }">
-              {{ c.record.color?.customName || c.record.color?.autoName || c.record.emotionName || '—' }}
-            </span>
-            <!-- 当天有多条时给个提示，避免用户以为只剩一条 -->
-            <span v-if="(countByDate.get(c.key) ?? 0) > 1" class="more">
-              +{{ (countByDate.get(c.key) ?? 1) - 1 }}
-            </span>
+        <div
+          v-for="(d, i) in cells"
+          :key="i"
+          class="cell"
+          :class="{ empty: !d, today: d?.date === todayStr }"
+          @click="d && openDay(d)"
+        >
+          <template v-if="d">
+            <div class="cell-top">
+              <span class="num">{{ Number(d.date.slice(8)) }}</span>
+              <span class="marks">
+                <i v-if="d.hasDiary" title="有日记">📖</i>
+                <i v-if="d.hasThought" title="有思维记录">✍️</i>
+                <i v-if="d.hasAssessment" title="有测评">📊</i>
+              </span>
+            </div>
+            <div class="swatch" :style="{ background: d.moodHex || 'transparent' }"
+                 :class="{ none: !d.moodHex }">
+              <span v-if="d.moodName" class="swatch-name">{{ d.moodName }}</span>
+            </div>
+            <div v-if="d.words?.length" class="words">
+              <span v-for="w in d.words.slice(0, 2)" :key="w">{{ w }}</span>
+            </div>
+            <div v-if="d.sleepEfficiency" class="eff">睡眠 {{ d.sleepEfficiency }}%</div>
+            <div v-if="d.events?.length" class="evs">
+              <span
+                v-for="e in d.events"
+                :key="e.id"
+                class="ev"
+                :style="{ background: e.color || 'var(--tide-primary)' }"
+                :title="e.title"
+                @click.stop="openEdit(e)"
+              >{{ e.icon || '📌' }}</span>
+            </div>
           </template>
         </div>
       </div>
-    </section>
 
-    <section v-if="summary" class="summary">
-      <h2>本月概览</h2>
-      <div class="stats">
+      <div class="summary">
         <div class="stat">
-          <span class="num">{{ summary.days }}</span>
-          <span class="label">天有记录</span>
+          <b>{{ data.summary?.recordDays ?? 0 }}</b>
+          <span>本月记录天数</span>
         </div>
         <div class="stat">
-          <span class="num">{{ summary.avgIntensity }}</span>
-          <span class="label">平均强度</span>
+          <b>{{ data.summary?.avgMood ?? '—' }}</b>
+          <span>平均心情</span>
         </div>
         <div class="stat">
-          <span class="num">{{ summary.topName || '—' }}</span>
-          <span class="label">出现最多（{{ summary.topCount }} 天）</span>
+          <b>{{ data.summary?.streak ?? 0 }}</b>
+          <span>连续记录</span>
+        </div>
+        <div class="stat">
+          <b>{{ data.summary?.bestDay?.date?.slice(5) ?? '—' }}</b>
+          <span>最好的一天</span>
+        </div>
+        <div class="stat">
+          <b>{{ data.summary?.worstDay?.date?.slice(5) ?? '—' }}</b>
+          <span>最难的一天</span>
         </div>
       </div>
-      <p class="disclaimer">
-        这些数字只用于回顾，不构成任何评估或诊断。情绪有起伏是常态，
-        平均强度高不等于状态差，记录天数少也不代表没在努力。
-      </p>
-    </section>
+    </template>
 
-    <section v-else class="no-data">
-      <p>本月还没有足够的数据来汇总。</p>
-      <p class="sub">继续记录几天，这里会出现概览。</p>
-    </section>
+    <div v-else class="year-grid">
+      <div
+        v-for="m in yearData.months"
+        :key="m.month"
+        class="ym"
+        :style="{ opacity: m.recordDays ? 1 : 0.45 }"
+        @click="month = m.month; granularity = 'MONTH'"
+      >
+        <div class="ym-title">{{ m.month }} 月</div>
+        <div class="ym-bar"><i :style="{ width: Math.min(100, m.recordDays * 3.4) + '%' }" /></div>
+        <div class="ym-meta">{{ m.recordDays }} 天 · {{ m.avgMood ?? '—' }}</div>
+      </div>
+    </div>
+
+    <el-dialog v-model="dialog" :title="editing ? '编辑纪念日' : '标记纪念日'" width="460px">
+      <el-form label-width="76px">
+        <el-form-item label="标题">
+          <el-input v-model="form.title" maxlength="20" placeholder="如：恋爱纪念日" />
+        </el-form-item>
+        <el-form-item label="日期">
+          <el-date-picker v-model="form.eventDate" type="date" value-format="YYYY-MM-DD" />
+        </el-form-item>
+        <el-form-item label="图标">
+          <div class="icons">
+            <span
+              v-for="ic in ICONS"
+              :key="ic"
+              class="icon-pick"
+              :class="{ on: form.icon === ic }"
+              @click="form.icon = ic"
+            >{{ ic }}</span>
+          </div>
+        </el-form-item>
+        <el-form-item label="底色"><el-color-picker v-model="form.bgColor" /></el-form-item>
+        <el-form-item label="每年重复">
+          <el-switch v-model="form.repeatYearly" />
+          <span class="hint">2 月 29 日的纪念日在平年按 2 月 28 日计算</span>
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="form.note" type="textarea" :rows="2" maxlength="200" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button v-if="editing" type="danger" text @click="removeEvent(editing)">删除</el-button>
+        <el-button @click="dialog = false">取消</el-button>
+        <el-button type="primary" @click="save">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <style scoped>
-.calendar {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tide-space-4);
-  max-width: 820px;
-}
+.page { display: flex; flex-direction: column; gap: 16px; }
+.head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+h1 { font-size: 20px; margin: 0; color: var(--tide-text); }
+.sub { margin: 4px 0 0; color: var(--tide-text-muted); font-size: var(--tide-font-sm); }
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-.head h1 {
-  margin: 0 0 6px;
-  font-size: var(--tide-font-xl);
+.countdown { display: flex; gap: 10px; flex-wrap: wrap; }
+.cd-item {
+  display: flex; align-items: center; gap: 6px; padding: 8px 14px;
+  border-radius: 999px; font-size: 13px; color: var(--tide-text);
+  background: var(--tide-surface); border: 1px solid var(--tide-border);
 }
+.cd-item b { color: var(--tide-primary); font-size: 16px; }
+.cd-item.last b { color: var(--tide-text-muted); }
 
-.head .sub {
-  margin: 0;
-  font-size: var(--tide-font-sm);
-  line-height: 1.7;
-  color: var(--tide-text-muted);
-}
+.nav { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.title { font-weight: 600; color: var(--tide-text); }
 
-.head .sub strong {
-  color: var(--tide-primary);
-}
+.week-head { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center;
+  font-size: 12px; color: var(--tide-text-muted); }
 
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--tide-space-3);
-  flex-wrap: wrap;
-}
-
-.nav {
-  display: flex;
-  align-items: center;
-  gap: var(--tide-space-2);
-}
-
-.month {
-  min-width: 120px;
-  text-align: center;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.grid-wrap {
-  padding: var(--tide-space-3);
-  border: 1px solid var(--tide-border);
-  border-radius: var(--tide-radius);
-  background: var(--tide-surface);
-}
-
-.weekdays {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
-.weekdays span {
-  padding: 4px 0;
-  text-align: center;
-  font-size: 12px;
-  color: var(--tide-text-muted);
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
-}
-
+.grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
 .cell {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  aspect-ratio: 1 / 1;
-  border: 1px solid transparent;
-  border-radius: var(--tide-radius-sm);
-  /* 无记录：完全留白，不加底色、不加虚线，避免暗示「缺失」 */
-  background: transparent;
-  overflow: hidden;
+  min-height: 96px; border: 1px solid var(--tide-border); border-radius: 12px;
+  background: var(--tide-surface); padding: 8px; cursor: pointer; position: relative;
+  transition: border-color .2s, transform .2s;
 }
+.cell:hover { border-color: var(--tide-primary); transform: translateY(-1px); }
+.cell.empty { background: transparent; border-style: dashed; cursor: default; }
+.cell.today { box-shadow: 0 0 0 2px color-mix(in srgb, var(--tide-primary) 35%, transparent); }
+.cell-top { display: flex; justify-content: space-between; align-items: center; }
+.num { font-size: 13px; color: var(--tide-text); }
+.marks { font-size: 10px; letter-spacing: -2px; }
+.swatch { margin-top: 6px; height: 28px; border-radius: 8px; display: flex;
+  align-items: center; justify-content: center; }
+.swatch.none { border: 1px dashed var(--tide-border); }
+.swatch-name { font-size: 10px; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+.words { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.words span { font-size: 10px; color: var(--tide-text-muted); }
+.eff { font-size: 10px; color: var(--tide-text-muted); margin-top: 2px; }
+.evs { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 3px; }
+.ev { font-size: 12px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; }
 
-/* 当天的海面铺满整格，作为背景层；日期与色名浮在它上面 */
-.cell-sea {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-}
+.summary { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.stat { background: var(--tide-surface); border: 1px solid var(--tide-border);
+  border-radius: 12px; padding: 12px; text-align: center; }
+.stat b { display: block; font-size: 18px; color: var(--tide-primary); }
+.stat span { font-size: 11px; color: var(--tide-text-muted); }
 
-.cell-sea :deep(svg) {
-  border-radius: var(--tide-radius-sm);
-}
+.year-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.ym { background: var(--tide-surface); border: 1px solid var(--tide-border);
+  border-radius: 12px; padding: 12px; cursor: pointer; }
+.ym-title { font-size: 13px; color: var(--tide-text); }
+.ym-bar { height: 6px; border-radius: 3px; background: var(--tide-border); margin: 8px 0; }
+.ym-bar i { display: block; height: 6px; border-radius: 3px; background: var(--tide-primary); }
+.ym-meta { font-size: 11px; color: var(--tide-text-muted); }
 
-/* 叠了海面之后，文字必须反白并加一点阴影，否则在浅色海面上读不出来 */
-.day.onsea,
-.emotion-name.onsea {
-  position: relative;
-  z-index: 1;
-  color: #fff;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 45%);
-}
+.icons { display: flex; gap: 6px; flex-wrap: wrap; }
+.icon-pick { width: 30px; height: 30px; display: grid; place-items: center;
+  border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+.icon-pick.on { border-color: var(--tide-primary);
+  background: color-mix(in srgb, var(--tide-primary) 10%, transparent); }
+.hint { margin-left: 8px; font-size: 11px; color: var(--tide-text-muted); }
 
-.cell.dim {
-  opacity: 0.3;
-}
-
-.cell.today {
-  border-color: var(--tide-primary);
-}
-
-.cell.good {
-  background: color-mix(in srgb, var(--tide-success) 14%, transparent);
-}
-
-.cell.mid {
-  background: color-mix(in srgb, var(--tide-warn) 14%, transparent);
-}
-
-.cell.low {
-  background: color-mix(in srgb, var(--tide-danger) 14%, transparent);
-}
-
-.day {
-  font-size: var(--tide-font-sm);
-  color: var(--tide-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/*
-  格子里显示情绪名而不是数字。
-  数字需要用户记住「几分代表什么」，而「焦虑」两个字直接可读；
-  代价是字号必须小，所以限制宽度并允许省略，避免把 2×3 的格子撑变形。
-*/
-.emotion-name {
-  max-width: 100%;
-  padding: 0 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--tide-text);
-}
-
-/* 同日多条时的小角标 */
-.more {
-  position: absolute;
-  top: 2px;
-  right: 4px;
-  font-size: 10px;
-  color: var(--tide-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.summary h2 {
-  margin: 0 0 var(--tide-space-2);
-  font-size: var(--tide-font-lg);
-}
-
-.stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: var(--tide-space-2);
-}
-
-.stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: var(--tide-space-3);
-  border: 1px solid var(--tide-border);
-  border-radius: var(--tide-radius);
-  background: var(--tide-surface);
-}
-
-.num {
-  font-size: var(--tide-font-lg);
-  font-weight: 600;
-  color: var(--tide-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.label {
-  font-size: 12px;
-  color: var(--tide-text-muted);
-}
-
-.disclaimer {
-  margin: var(--tide-space-3) 0 0;
-  padding: var(--tide-space-3);
-  border-left: 3px solid var(--tide-accent);
-  border-radius: 0 var(--tide-radius-sm) var(--tide-radius-sm) 0;
-  font-size: 12px;
-  line-height: 1.8;
-  color: var(--tide-text-muted);
-  background: color-mix(in srgb, var(--tide-accent) 7%, transparent);
-}
-
-.no-data {
-  padding: var(--tide-space-4);
-  text-align: center;
-  border: 1px dashed var(--tide-border);
-  border-radius: var(--tide-radius);
-}
-
-.no-data p {
-  margin: 0 0 4px;
-}
-
-.no-data .sub {
-  font-size: var(--tide-font-sm);
-  color: var(--tide-text-muted);
+@media (max-width: 760px) {
+  .cell { min-height: 72px; padding: 5px; }
+  .summary { grid-template-columns: repeat(2, 1fr); }
+  .year-grid { grid-template-columns: repeat(2, 1fr); }
 }
 </style>

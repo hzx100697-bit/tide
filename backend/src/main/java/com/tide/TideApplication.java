@@ -16,7 +16,17 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  * Filter → Interceptor → Controller → Aspect → Service → Mapper → JDBC → MySQL。
  */
 @SpringBootApplication
-@MapperScan("com.tide.module.**.mapper")
+/*
+ * 扫描范围显式列出，不用整体包名：MapperScan 会把包内所有接口都注册成 Mapper 代理，
+ * 若直接写 com.tide.module 会把 Service 接口也一起代理掉。
+ * 前三条是「标准布局」（XxxMapper 放在 xxx.mapper 下），后两条是后补模块的扁平布局。
+ */
+@MapperScan({
+        "com.tide.module.**.mapper",
+        "com.tide.module.ai.kb",
+        "com.tide.module.ai.insight",
+        "com.tide.module.exercise.extra"
+})
 @EnableAsync
 @EnableScheduling
 public class TideApplication {

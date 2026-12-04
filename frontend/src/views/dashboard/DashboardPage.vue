@@ -4,8 +4,9 @@ import { useRouter } from 'vue-router'
 import { EditPen, Search, ChatDotRound, Notebook, ArrowRight } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useQuotaStore } from '@/stores/quota'
-import { recordApi, type MoodRecordVO } from '@/api'
+import { recordApi, dashboardApi, type MoodRecordVO, type DashboardVO } from '@/api'
 import TideSea from '@/components/color/TideSea.vue'
+import TrendPanel from '@/components/dashboard/TrendPanel.vue'
 
 /**
  * 今日页。
@@ -25,6 +26,30 @@ const quota = useQuotaStore()
 
 const recent = ref<MoodRecordVO[]>([])
 const recentLoading = ref(false)
+
+/**
+ * 回顾面板的数据（FR-40）。
+ *
+ * 一次请求拿全部指标，而不是在这里各算一遍：连续天数、记录天数、
+ * 情绪曲线、情绪分布、最近测评、待办计划互相之间是有口径关系的
+ * （都用同一份日期集合）。前端各算一遍必然会和曲线对不上。
+ */
+const dash = ref<DashboardVO | null>(null)
+const dashDays = ref(7)
+
+async function loadDash() {
+  try {
+    dash.value = await dashboardApi.get(dashDays.value)
+  } catch {
+    // 首页不该因为一个统计接口挂掉而白屏
+    dash.value = null
+  }
+}
+
+async function changeRange(days: number) {
+  dashDays.value = days
+  await loadDash()
+}
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -85,6 +110,7 @@ onMounted(async () => {
     recentLoading.value = false
   }
   quota.refresh().catch(() => undefined)
+  loadDash()
 })
 
 function go(name: string) {
@@ -217,6 +243,9 @@ function toneClass(r: MoodRecordVO) {
 
       <el-button text type="primary" @click="go('calendar')">查看日历视图</el-button>
     </section>
+
+    <!-- 回顾：把「最近怎么样」从一天放大到一段时间（FR-40） -->
+    <TrendPanel v-if="dash" :data="dash" @change-range="changeRange" />
   </div>
 </template>
 

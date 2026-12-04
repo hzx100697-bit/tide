@@ -59,6 +59,13 @@ public class JwtUtil {
         claims.put("ageGroup", ageGroup);
         claims.put("vip", vip);
         claims.put("jti", jti);
+        /*
+         * iatMs：毫秒级签发时间，仅用于「改密后旧令牌失效」的精确比较。
+         * 标准 iat 只有秒精度，若改密与签发落在同一秒，iat == 失效时间点，
+         * `iat < 失效点` 判不出来，令牌就活下来了——这不是理论问题，
+         * 快速连续操作（自动化测试、连续点击）就会撞上。
+         */
+        claims.put("iatMs", now.getTime());
         return Jwts.builder()
                 .claims(claims)
                 .issuedAt(now)

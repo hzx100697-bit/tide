@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tide.module.review.mapper.ReviewMapper">
+
+    <!--
+      三张表的并集。
+      UNION 而不是 UNION ALL：同一天可能既有心情记录又有日记，
+      要去重，否则算连续天数时同一天会被数两次。
+    -->
+    <select id="selectActiveDates" resultType="java.time.LocalDate">
+        SELECT DISTINCT d FROM (
+            SELECT record_date AS d FROM mood_record
+            WHERE user_id = #{userId} AND deleted = 0 AND record_date &gt;= #{from}
+            UNION
+            SELECT entry_date AS d FROM diary_entry
+            WHERE user_id = #{userId} AND deleted = 0 AND status = 'PUBLISHED'
+              AND entry_date &gt;= #{from}
+            UNION
+            SELECT DATE(COALESCE(occurred_at, created_at)) AS d FROM thought_record
+            WHERE user_id = #{userId} AND deleted = 0
+              AND DATE(COALESCE(occurred_at, created_at)) &gt;= #{from}
+        ) t
+        ORDER BY d DESC
+    </select>
+
+    <select id="selectDailySeries" resultType="java.util.LinkedHashMap">
+        SELECT
+            r.record_date AS date,
+            ROUND(AVG(r.intensity), 0) AS avgIntensity,
+            COUNT(*) AS recordCount,
+            (
+                SELECT c.color_hex
+                FROM mood_color c
+                JOIN mood_record r2 ON c.mood_record_id = r2.id
+                WHERE r2.user_id = r.user_id
+                  AND r2.record_date = r.record_date
+                  AND r2.deleted = 0 AND c.deleted = 0
+                ORDER BY r2.id DESC
+                LIMIT 1
+            ) AS colorHex,
+            (
+                SELECT c.auto_name
+                FROM mood_color c
+                JOIN mood_record r2 ON c.mood_record_id = r2.id
+                WHERE r2.user_id = r.user_id
+                  AND r2.record_date = r.record_date
+                  AND r2.deleted = 0 AND c.deleted = 0
+                ORDER BY r2.id DESC
+                LIMIT 1
+            ) AS colorName
+        FROM mood_record r
+        WHERE r.user_id = #{userId}
+          AND r.deleted = 0
+          AND r.record_date &gt;= #{from}
+        GROUP BY r.record_date, r.user_id
+        ORDER BY r.record_date
+    </select>
+
+    <select id="selectEmotionDistribution" resultType="java.util.LinkedHashMap">
+        SELECT e.name AS name, COUNT(*) AS cnt
+        FROM mood_record r
+        JOIN emotion_dict e ON r.emotion_id = e.id
+        WHERE r.user_id = #{userId}
+          AND r.deleted = 0
+          AND r.record_date &gt;= #{from}
+        GROUP BY e.name
+        ORDER BY cnt DESC, e.name
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectTodayMood" resultType="java.util.LinkedHashMap">
+        SELECT
+            r.id AS id,
+            r.intensity AS intensity,
+            r.slot AS slot,
+            e.name AS emotionName,
+            r.emotion_word AS emotionWord,
+            c.color_hex AS colorHex,
+            c.auto_name AS autoName,
+            c.color_name AS customName
+        FROM mood_record r
+        LEFT JOIN emotion_dict e ON r.emotion_id = e.id
+        LEFT JOIN mood_color c ON c.mood_record_id = r.id AND c.deleted = 0
+        WHERE r.user_id = #{userId}
+          AND r.deleted = 0
+          AND r.record_date = #{today}
+        ORDER BY r.id DESC
+        LIMIT 1
+    </select>
+
+    <select id="countRecordDays" resultType="int">
+        SELECT COUNT(DISTINCT record_date)
+        FROM mood_record
+        WHERE user_id = #{userId} AND deleted = 0 AND record_date &gt;= #{from}
+    </select>
+
+    <select id="countThoughtRecords" resultType="int">
+        SELECT COUNT(*)
+        FROM thought_record
+        WHERE user_id = #{userId}
+          AND deleted = 0
+          AND DATE(COALESCE(occurred_at, created_at)) &gt;= #{from}
+    </select>
+
+    <!--
+      activity_plan 表已建但 FR-22 尚未实现，这里照常查询。
+      查出来是空列表，前端就显示「还没有安排」——
+      这比在 Service 里写死一个空 List 诚实：等到 FR-22 落地，这一块自动就有数据了。
+    -->
+    <select id="selectPendingActivities" resultType="java.util.LinkedHashMap">
+        SELECT id, title, planned_at AS plannedAt, mood_before AS moodBefore
+        FROM activity_plan
+        WHERE user_id = #{userId}
+          AND deleted = 0
+          AND completed = 0
+        ORDER BY planned_at IS NULL, planned_at, id
+        LIMIT #{limit}
+    </select>
+
+    <!--
+      睡眠效率均值。sleep_log.efficiency 只有在用户记录了
+      bed_time / wake_time 时才由 FR-16 算出，否则为 NULL。
+      全部为 NULL 时 AVG 返回 NULL，前端据此隐藏这一块——
+      显示「0%」会让用户以为自己睡得很差。
+    -->
+    <select id="avgSleepEfficiency" resultType="java.lang.Double">
+        SELECT ROUND(AVG(efficiency), 1)
+        FROM sleep_log
+        WHERE user_id = #{userId}
+          AND deleted = 0
+          AND sleep_date &gt;= #{from}
+          AND efficiency IS NOT NULL
+    </select>
+
+</mapper>

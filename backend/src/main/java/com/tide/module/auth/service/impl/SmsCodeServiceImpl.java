@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
  * <p><b>为什么用 SecureRandom 而不是 Random</b>：
  * {@link java.util.Random} 是线性同余伪随机，知道几个输出就能推算后续值。
  * 验证码是完全可预测的凭证，用可预测的随机源等于把验证码交给攻击者。
+ * FR-02、FR-05 短信验证码
  */
 @Slf4j
 @Service

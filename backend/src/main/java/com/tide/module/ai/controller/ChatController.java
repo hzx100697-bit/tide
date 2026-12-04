@@ -23,6 +23,7 @@ import java.util.Map;
  * <p>注意接口划分：<b>新建会话与续发消息是两个 URL</b>，
  * 而不是一个 URL 加可选 sessionId。这样前端不必判断「该传 null 还是空串」，
  * 减少一类低级错误。
+ * FR-33 AI 陪伴对话
  */
 @RestController
 @RequestMapping("/api/v1/ai")

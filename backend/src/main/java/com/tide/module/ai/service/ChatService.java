@@ -12,6 +12,8 @@ import com.tide.module.ai.entity.ChatSession;
 import com.tide.module.ai.mapper.ChatMapper;
 import com.tide.module.ai.vo.ChatReplyVO;
 import com.tide.module.membership.service.VipQueryService;
+import com.tide.module.minor.mapper.MinorMapper;
+import com.tide.module.minor.service.MinorContentFilter;
 import com.tide.module.safety.CrisisRuleEngine;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -65,6 +67,8 @@ public class ChatService {
     private final QuotaService quotaService;
     private final CrisisRuleEngine crisisRuleEngine;
     private final VipQueryService vipQueryService;
+    private final MinorMapper minorMapper;
+    private final MinorContentFilter minorContentFilter;
 
     /** 系统提示：定义角色与边界。这段话直接影响模型的自我定位，改动需评审 */
     private static final String SYSTEM_PROMPT = """
@@ -88,6 +92,24 @@ public class ChatService {
     @Transactional(rollbackFor = Exception.class)
     public ChatReplyVO send(Long userId, Long sessionId, ChatSendDTO dto) {
         String text = dto.getMessage().trim();
+
+        // ---- 0. FR-44 未成年内容分级：输入侧先拦，且先于危机判定 ----
+        // 为什么要放在最前面：危机判定之后会走「求助资源」链路，
+        // 但讨论具体方法的提问不该进入那个链路，否则等于给了危险信息一个出口
+        boolean minor = isMinor(userId);
+        if (minor) {
+            String category = minorContentFilter.checkInput(text);
+            if (category != null) {
+                ChatSession s0 = resolveSession(userId, sessionId, text);
+                saveMessage(s0.getId(), userId, "user", text, 0, 0, null, 1);
+                String redirect = minorContentFilter.redirect(category);
+                saveMessage(s0.getId(), userId, "assistant", redirect, 0, 0, "minor-filter", 1);
+                log.info("未成年内容拦截 userId={} category={}", userId, category);
+                // 未调用模型，不扣配额
+                return ChatReplyVO.normal(s0.getId(), redirect,
+                        quotaService.snapshot(userId, vipQueryService.isVip(userId)));
+            }
+        }
 
         // ---- 1. 危机判定：先于配额，命中直接短接 ----
         int level = crisisRuleEngine.evaluate(text);
@@ -140,6 +162,10 @@ public class ChatService {
 
         // ---- 4. 落库 ----
         String reply = resp.getContent() == null ? "" : resp.getContent().trim();
+        if (minor) {
+            // FR-44 输出侧兜底：模型可能复述危险细节，落库与展示都用过滤后的文本
+            reply = minorContentFilter.filterOutput(reply);
+        }
         saveMessage(session.getId(), userId, "assistant", reply,
                 resp.getInputTokens(), resp.getOutputTokens(), resp.getModel(),
                 level == 2 ? 1 : 0);
@@ -221,6 +247,19 @@ public class ChatService {
         m.setModel(model);
         m.setFlagged(flagged);
         chatMapper.insertMessage(m);
+    }
+
+    /** 是否处于青少年模式（FR-43）。以库里的 minor_mode 为准，不看令牌快照 */
+    private boolean isMinor(Long userId) {
+        try {
+            var state = minorMapper.minorState(userId);
+            return state != null && ((Number) state.get("minor_mode")).intValue() == 1;
+        } catch (Exception e) {
+            // 查不到时按「非未成年」处理会有风险，按「未成年」处理会误伤；
+            // 这里选择后者：过滤多一次不会伤人，漏过滤会
+            log.warn("查询青少年模式失败，按未成年人处理 userId={}", userId);
+            return true;
+        }
     }
 
     /** 配额查询，供前端顶部提示条 */

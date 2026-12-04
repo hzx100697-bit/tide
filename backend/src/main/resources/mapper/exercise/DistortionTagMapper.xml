@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tide.module.exercise.thought.mapper.DistortionTagMapper">
+
+    <sql id="cols">
+        id, code, name, definition, example, practice, questions, sort_no, enabled
+    </sql>
+
+    <!-- 只取启用的条目。停用一条扭曲后，前端下拉里不该再出现它 -->
+    <select id="selectAll" resultType="com.tide.module.exercise.thought.entity.DistortionTag">
+        SELECT <include refid="cols"/>
+        FROM distortion_tag
+        WHERE enabled = 1
+        ORDER BY sort_no, id
+    </select>
+
+    <select id="selectByCode" resultType="com.tide.module.exercise.thought.entity.DistortionTag">
+        SELECT <include refid="cols"/>
+        FROM distortion_tag
+        WHERE code = #{code}
+        LIMIT 1
+    </select>
+
+</mapper>

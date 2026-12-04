@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tide.module.exercise.thought.mapper.ThoughtRecordMapper">
+
+    <sql id="cols">
+        id, user_id, situation, auto_thought, evidence_for, evidence_against,
+        alternative, outcome, distortion_codes, ai_suggested, source, occurred_at,
+        created_at, updated_at, deleted, version
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO thought_record
+            (user_id, situation, auto_thought, evidence_for, evidence_against,
+             alternative, outcome, distortion_codes, ai_suggested, source,
+             occurred_at, deleted, version)
+        VALUES
+            (#{userId}, #{situation}, #{autoThought}, #{evidenceFor}, #{evidenceAgainst},
+             #{alternative}, #{outcome}, #{distortionCodes}, #{aiSuggested}, #{source},
+             #{occurredAt}, 0, 0)
+    </insert>
+
+    <!--
+      乐观锁更新：WHERE 带 version，并把 version + 1。
+      影响行数为 0 只有两种可能——记录被删了，或另一个标签页正在改。
+      两种情况都该让用户刷新，而不是静默覆盖掉对方的输入。
+    -->
+    <update id="update">
+        UPDATE thought_record
+        SET situation = #{situation},
+            auto_thought = #{autoThought},
+            evidence_for = #{evidenceFor},
+            evidence_against = #{evidenceAgainst},
+            alternative = #{alternative},
+            outcome = #{outcome},
+            distortion_codes = #{distortionCodes},
+            ai_suggested = #{aiSuggested},
+            source = #{source},
+            occurred_at = #{occurredAt},
+            version = version + 1
+        WHERE user_id = #{userId}
+          AND id = #{id}
+          AND version = #{version}
+          AND deleted = 0
+    </update>
+
+    <!--
+      只改扭曲标记。AI 分析跑在一条已保存的记录上，
+      它不该顺手把用户正在编辑的其他栏覆盖掉，
+      所以单独一条 UPDATE，不走整体 update。
+    -->
+    <update id="updateDistortions">
+        UPDATE thought_record
+        SET distortion_codes = #{distortionCodes},
+            ai_suggested = #{aiSuggested},
+            version = version + 1
+        WHERE user_id = #{userId}
+          AND id = #{id}
+          AND deleted = 0
+    </update>
+
+    <select id="selectPage" resultType="com.tide.module.exercise.thought.entity.ThoughtRecord">
+        SELECT <include refid="cols"/>
+        FROM thought_record
+        WHERE user_id = #{userId} AND deleted = 0
+        <!-- 按「事情发生的时间」排，为空时回落到写入时间 -->
+        ORDER BY COALESCE(occurred_at, created_at) DESC, id DESC
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="countByUser" resultType="long">
+        SELECT COUNT(*)
+        FROM thought_record
+        WHERE user_id = #{userId} AND deleted = 0
+    </select>
+
+    <select id="selectByUserAndId" resultType="com.tide.module.exercise.thought.entity.ThoughtRecord">
+        SELECT <include refid="cols"/>
+        FROM thought_record
+        WHERE user_id = #{userId} AND id = #{id} AND deleted = 0
+    </select>
+
+    <update id="softDelete">
+        UPDATE thought_record
+        SET deleted = 1, version = version + 1
+        WHERE user_id = #{userId}
+          AND id = #{id}
+          AND version = #{version}
+          AND deleted = 0
+    </update>
+
+    <!-- 情绪条目：一次插入多条，用 foreach 拼 VALUES 而不是循环单条 insert -->
+    <insert id="insertEmotions">
+        INSERT INTO emotion_item (thought_record_id, emotion_name, intensity, intensity_after)
+        VALUES
+        <foreach collection="list" item="e" separator=",">
+            (#{e.thoughtRecordId}, #{e.emotionName}, #{e.intensity}, #{e.intensityAfter})
+        </foreach>
+    </insert>
+
+    <select id="selectEmotionsByRecordIds"
+            resultType="com.tide.module.exercise.thought.entity.ThoughtEmotion">
+        SELECT id, thought_record_id, emotion_name, intensity, intensity_after
+        FROM emotion_item
+        WHERE thought_record_id IN
+        <foreach collection="recordIds" item="rid" open="(" separator="," close=")">
+            #{rid}
+        </foreach>
+        ORDER BY id
+    </select>
+
+    <!--
+      编辑时先删后插，而不是「能对上 id 就改、对不上就删」。
+      情绪条目没有独立业务语义，用户改的是「这条记录有哪几种情绪」这个整体。
+      逐条 diff 只在条目很多时才划算，这里最多八条，简单做法更不容易错。
+    -->
+    <delete id="deleteEmotionsByRecordId">
+        DELETE FROM emotion_item WHERE thought_record_id = #{thoughtRecordId}
+    </delete>
+
+    <update id="updateEmotionAfter">
+        UPDATE emotion_item
+        SET intensity_after = #{intensityAfter}
+        WHERE thought_record_id = #{thoughtRecordId}
+          AND emotion_name = #{emotionName}
+    </update>
+
+</mapper>

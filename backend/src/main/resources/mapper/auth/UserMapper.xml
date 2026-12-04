@@ -9,7 +9,7 @@
 
     <sql id="cols">
         id, username, phone, password_hash, nickname, avatar_url,
-        role, verify_status, age_group, status,
+        role, verify_status, age_group, status, minor_mode, daily_limit_min,
         created_at, updated_at, deleted, version
     </sql>
 
@@ -50,6 +50,8 @@
     <update id="updateVerify">
         UPDATE user
         SET verify_status = #{verifyStatus}, age_group = #{ageGroup},
+            <!-- FR-43：未成年自动进入青少年模式，且这一列不给用户自己改 -->
+            minor_mode = CASE WHEN #{ageGroup} IN ('UNDER14', '14_17') THEN 1 ELSE minor_mode END,
             updated_at = NOW(3), version = version + 1
         WHERE id = #{id} AND deleted = 0
     </update>

@@ -17,4 +17,22 @@ public interface TokenBlacklist {
     void blacklist(String jti, long remainingSeconds);
 
     boolean isBlacklisted(String jti);
+
+    /**
+     * 让该用户在 {@code epochMilli} 之前签发的令牌全部失效（FR-05/51/08）。
+     *
+     * <p>改密码、找回密码、注销都要求「其它设备被踢下线」。只拉黑当前 jti 做不到——
+     * 攻击者手里是另一个 jti，照样能用。
+     *
+     * <p>为什么记「失效时间点」而不是布尔标记：布尔标记会把改密后新登录的令牌一起挡住，
+     * 用户改完密码反而登不进来，直到标记过期。记录时间点后，拦截器比较令牌的签发毫秒，
+     * 旧令牌（iat 更早）拒绝、新令牌（iat 更晚）放行，语义才是对的。
+     *
+     * <p>TTL 取 Access Token 最长存活时间（2 小时）：此后在途旧令牌自然过期，
+     * 这个时间点也就没有保留的必要。
+     */
+    void invalidateUserBefore(Long userId, long epochMilli);
+
+    /** @return 失效时间点（epoch 毫秒）；0 表示该用户没有失效要求 */
+    long invalidBefore(Long userId);
 }

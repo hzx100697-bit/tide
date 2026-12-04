@@ -30,7 +30,11 @@ useThemeStore().restore()
 // 令牌彻底失效时清空本地身份并回登录页
 setUnauthorizedHandler(() => {
   useAuthStore().logout()
-  router.replace({ name: 'login' })
+  // 已经在登录页就不跳了。否则每次 401 都会触发一次导航，
+  // 导航守卫再跑一遍，日志里刷满重复的 NavigationDuplicated。
+  if (router.currentRoute.value.name !== 'login') {
+    router.replace({ name: 'login' })
+  }
 })
 
 app.config.errorHandler = (err, _instance, info) => {

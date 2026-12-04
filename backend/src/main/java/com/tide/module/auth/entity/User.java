@@ -23,6 +23,10 @@ public class User {
     private String verifyStatus;
     private String ageGroup;
     private String status;
+    /** FR-43 青少年模式：实名后按年龄自动置 1，用户不可自行关闭 */
+    private Integer minorMode;
+    /** FR-45 每日可用时长上限（分钟），家长可在 20~120 之间调整 */
+    private Integer dailyLimitMin;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private Integer deleted;

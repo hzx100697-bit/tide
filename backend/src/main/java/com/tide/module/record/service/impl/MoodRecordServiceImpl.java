@@ -16,6 +16,7 @@ import com.tide.module.record.mapper.MoodRecordMapper;
 import com.tide.module.record.service.MoodRecordService;
 import com.tide.module.record.vo.MoodRecordVO;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tide.module.minor.service.MinorService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -56,6 +57,7 @@ public class MoodRecordServiceImpl implements MoodRecordService {
     private final MoodColorMapper moodColorMapper;
     private final MoodColorService moodColorService;
     private final ObjectMapper objectMapper;
+    private final MinorService minorService;
 
     /**
      * 大类 code → 效价折算分（1~10）。
@@ -80,6 +82,8 @@ public class MoodRecordServiceImpl implements MoodRecordService {
     @Override
     @Transactional
     public MoodRecordVO create(Long userId, MoodRecordCreateDTO dto) {
+        // FR-45：未成年人的时段与时长限制必须在服务端判，前端提示可被绕过
+        minorService.assertCanWrite(userId);
         LocalDate date = dto.getRecordDate();
 
         // 未来日期由 Bean Validation 拦截；这里再兜一次，防止别的调用方绕过 Controller

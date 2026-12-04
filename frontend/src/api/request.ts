@@ -34,6 +34,28 @@ export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
 }
 
+/**
+ * 同类提示的节流窗口（毫秒）。
+ *
+ * <p>为什么必须做这件事：首页会同时发 5~6 个请求（记录、配额、字典、色盘…）。
+ * 令牌一过期，这 6 个请求会各自收到 401，若每个都弹一次提示，
+ * 用户看到的是整屏飘红的「未登录或登录已失效」——真正的信息（该重新登录）
+ * 反而被淹没，页面还会被这些提示盖住点不了。
+ *
+ * <p>这不是「少提示」，而是「同一件事只说一次」。
+ */
+const TOAST_WINDOW_MS = 1500
+const lastToastAt = new Map<string, number>()
+
+function toastOnce(key: string, message: string) {
+  const now = Date.now()
+  if (now - (lastToastAt.get(key) ?? 0) < TOAST_WINDOW_MS) {
+    return
+  }
+  lastToastAt.set(key, now)
+  ElMessage.error(message)
+}
+
 const instance: AxiosInstance = axios.create({
   baseURL: '/api/v1',
   timeout: 60000,
@@ -52,9 +74,11 @@ instance.interceptors.response.use(
   async (error: AxiosError<ApiResponse>) => {
     const status = error.response?.status
     const code = error.response?.data?.code
+    const url = error.config?.url ?? ''
+    const isAuthPath = url.includes('/auth/')
 
     // 令牌过期：先静默刷新一次再重放原请求
-    if (status === 401 && code === 'TOKEN_EXPIRED' && !error.config?.url?.includes('/auth/')) {
+    if (status === 401 && code === 'TOKEN_EXPIRED' && !isAuthPath) {
       const ok = await tryRefresh()
       if (ok && error.config) {
         error.config.headers.Authorization = `Bearer ${accessToken}`
@@ -62,12 +86,28 @@ instance.interceptors.response.use(
       }
     }
 
+    const msg = error.response?.data?.message ?? '网络异常，请稍后重试'
+
+    /**
+     * 401 分两种，处理方式必须不同：
+     *
+     * 1 登录/注册接口的 401 —— 是「账号或密码不正确」这类业务结果，
+     *   必须把后端原话给用户，否则用户不知道是密码错了还是网络断了；
+     *
+     * 2 其他接口的 401 —— 是令牌失效。这时页面马上要跳登录页，
+     *   逐条弹「登录已失效」既刷屏又没用，只提示一次并触发跳转。
+     */
     if (status === 401) {
+      if (isAuthPath) {
+        toastOnce(msg, msg)
+        return Promise.reject(error)
+      }
       onUnauthorized?.()
+      toastOnce('SESSION_EXPIRED', '登录已失效，请重新登录')
+      return Promise.reject(error)
     }
 
-    const msg = error.response?.data?.message ?? '网络异常，请稍后重试'
-    ElMessage.error(msg)
+    toastOnce(msg, msg)
     return Promise.reject(error)
   }
 )

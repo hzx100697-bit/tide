@@ -79,6 +79,23 @@
       <artifactId>spring-security-crypto</artifactId>
     </dependency>
 
+    <!--
+      jsoup：日记的富文本白名单过滤（FR-13）。
+
+      为什么不用正则自己洗：HTML 净化用正则做是不可靠的——
+      「<scr<script>ipt>」这类嵌套、属性里的 javascript: 伪协议、
+      大小写混写，正则总有漏网的办法。jsoup 是真解析器，
+      按文档树过滤，能堵住这些。
+
+      为什么选这一版：1.19.1 起用 Safelist（旧版叫 Whitelist），
+      1.10.2 是本地缓存的旧版，API 已废弃，不用。
+    -->
+    <dependency>
+      <groupId>org.jsoup</groupId>
+      <artifactId>jsoup</artifactId>
+      <version>1.19.1</version>
+    </dependency>
+
     <dependency>
       <groupId>org.projectlombok</groupId>
       <artifactId>lombok</artifactId>

@@ -47,6 +47,8 @@ public class AuthInterceptor implements HandlerInterceptor {
     private static final Set<String> PUBLIC_PREFIX = Set.of(
             "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/token",
             "/api/v1/auth/password/forgot", "/api/v1/auth/guest",
+            // FR-07 监护人不是本系统用户，确认链接必须匿名可打开
+            "/api/v1/consents/guardian/confirm",
             // 发送验证码必须在注册之前就能调，此时还没有登录态
             "/api/v1/auth/sms",
             "/api/v1/vip/plans", "/api/v1/vip/features",
@@ -83,8 +85,28 @@ public class AuthInterceptor implements HandlerInterceptor {
             return reject(resp, ErrorCode.UNAUTHORIZED);
         }
 
+        Long uid = claims.get("uid", Number.class).longValue();
+        // FR-05/51/08：改密、找回、注销后，该用户此前签发的令牌全部失效；
+        // 比签发时间点而不是布尔标记，改密后新登录的令牌才能正常使用。
+        // 优先取毫秒声明 iatMs：标准 iat 只有秒精度，同秒签发会被漏掉。
+        long invalidBefore = blacklistService.invalidBefore(uid);
+        if (invalidBefore > 0) {
+            Number ms = claims.get("iatMs", Number.class);
+            long issuedMillis;
+            if (ms != null) {
+                issuedMillis = ms.longValue();
+            } else {
+                // 兼容本次改动之前签发的令牌（只有 iat，秒精度）
+                java.util.Date issuedAt = claims.getIssuedAt();
+                issuedMillis = issuedAt == null ? 0 : issuedAt.getTime();
+            }
+            if (issuedMillis < invalidBefore) {
+                return reject(resp, ErrorCode.UNAUTHORIZED);
+            }
+        }
+
         UserContext ctx = new UserContext();
-        ctx.setUserId(claims.get("uid", Number.class).longValue());
+        ctx.setUserId(uid);
         ctx.setRole(claims.get("role", String.class));
         ctx.setAgeGroup(claims.get("ageGroup", String.class));
         ctx.setVip(Boolean.TRUE.equals(claims.get("vip", Boolean.class)));

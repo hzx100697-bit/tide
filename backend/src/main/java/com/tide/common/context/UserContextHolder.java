@@ -42,4 +42,20 @@ public final class UserContextHolder {
         UserContext ctx = HOLDER.get();
         return ctx != null && Boolean.TRUE.equals(ctx.getVip());
     }
+
+    /**
+     * 取当前用户的年龄分组（UNDER14 / 14_17 / 18_24 / 25_PLUS / UNKNOWN）。
+     *
+     * <p>未登录或未填时返回 {@code UNKNOWN}，不抛异常：
+     * 年龄分组只用于「按年龄过滤量表」和「未成年人额外提示」这两件事，
+     * 它不该成为拦住请求的理由。真正的鉴权由 {@link #requireUserId()} 负责。
+     *
+     * <p>为什么不给整个 {@link UserContext}：调用方一旦能拿到整个上下文，
+     * 就会开始读 jti、role 这些它不该关心的字段，最后耦合回拦截器的实现细节。
+     * 按需给最小信息，是防止这种扩散最省事的办法。
+     */
+    public static String ageGroup() {
+        UserContext ctx = HOLDER.get();
+        return ctx == null || ctx.getAgeGroup() == null ? "UNKNOWN" : ctx.getAgeGroup();
+    }
 }

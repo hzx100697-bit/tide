@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.tide.module.assessment.mapper.AssessmentMapper">
+
+    <!--
+      scale_definition 是配置表，没有 created_at / updated_at——
+      它由迁移脚本维护，不随时间变化。查询里不要顺手带上，
+      否则会是「代码能编译、SQL 运行时才报 Unknown column」。
+    -->
+    <sql id="scaleCols">
+        id, code, name, category, description, item_count, scoring_rule, items_json,
+        disclaimer, age_min, enabled, sort_no
+    </sql>
+
+    <sql id="resultCols">
+        id, assessment_id, user_id, scale_code, total_score, level_code, level_label,
+        detail_json, risk_flag, created_at
+    </sql>
+
+    <!--
+      age_min 过滤：未成年人做某些量表不合适（需求书 FR-24 写明年满 14 岁）。
+      这里用「配置的年龄门槛 <= 用户年龄」判断，门槛写在各量表自己的配置上，
+      不在代码里按量表编码写分支——新增量表时不用改这里。
+    -->
+    <select id="selectEnabledScales" resultType="com.tide.module.assessment.entity.ScaleDefinition">
+        SELECT <include refid="scaleCols"/>
+        FROM scale_definition
+        WHERE enabled = 1
+          AND age_min &lt;= #{age}
+        ORDER BY sort_no, id
+    </select>
+
+    <select id="selectScaleByCode" resultType="com.tide.module.assessment.entity.ScaleDefinition">
+        SELECT <include refid="scaleCols"/>
+        FROM scale_definition
+        WHERE code = #{code} AND enabled = 1
+        LIMIT 1
+    </select>
+
+    <insert id="insertAssessment" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO assessment (user_id, scale_code, status, started_at, deleted)
+        VALUES (#{userId}, #{scaleCode}, #{status}, #{startedAt}, 0)
+    </insert>
+
+    <select id="selectAssessment" resultType="com.tide.module.assessment.entity.Assessment">
+        SELECT id, user_id, scale_code, status, started_at, submitted_at, deleted
+        FROM assessment
+        WHERE user_id = #{userId} AND id = #{id} AND deleted = 0
+    </select>
+
+    <!-- 状态流转也带 userId：防止拿着别人的 assessmentId 提交 -->
+    <update id="updateStatus">
+        UPDATE assessment
+        SET status = #{status}, submitted_at = #{submittedAt}
+        WHERE user_id = #{userId} AND id = #{id} AND deleted = 0
+    </update>
+
+    <select id="selectLatestSubmitted" resultType="com.tide.module.assessment.entity.Assessment">
+        SELECT id, user_id, scale_code, status, started_at, submitted_at, deleted
+        FROM assessment
+        WHERE user_id = #{userId} AND scale_code = #{scaleCode}
+          AND status = 'SUBMITTED' AND deleted = 0
+        ORDER BY submitted_at DESC, id DESC
+        LIMIT 1
+    </select>
+
+    <!--
+      草稿按 id 倒序，不按 started_at：同一秒内可能新建两份，
+      时间排不出先后，自增 id 反而稳定。
+    -->
+    <select id="selectLatestDraft" resultType="com.tide.module.assessment.entity.Assessment">
+        SELECT id, user_id, scale_code, status, started_at, submitted_at, deleted
+        FROM assessment
+        WHERE user_id = #{userId} AND scale_code = #{scaleCode}
+          AND status = 'DRAFT' AND deleted = 0
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <!--
+      唯一键 (assessment_id, item_no) 在这里发挥作用：
+      续答重发整份答案时，已存在的题被更新，新题被插入，
+      不需要先 DELETE 一遍，也就没有「删完还没插进去就被读到」的窗口。
+    -->
+    <insert id="upsertAnswers">
+        INSERT INTO assessment_answer (assessment_id, item_no, answer_value)
+        VALUES
+        <foreach collection="list" item="a" separator=",">
+            (#{a.assessmentId}, #{a.itemNo}, #{a.answerValue})
+        </foreach>
+        ON DUPLICATE KEY UPDATE answer_value = VALUES(answer_value)
+    </insert>
+
+    <select id="selectAnswers" resultType="com.tide.module.assessment.entity.AssessmentAnswer">
+        SELECT id, assessment_id, item_no, answer_value, created_at
+        FROM assessment_answer
+        WHERE assessment_id = #{assessmentId}
+        ORDER BY item_no
+    </select>
+
+    <select id="countAnswers" resultType="int">
+        SELECT COUNT(*) FROM assessment_answer WHERE assessment_id = #{assessmentId}
+    </select>
+
+    <insert id="insertResult" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO assessment_result
+            (assessment_id, user_id, scale_code, total_score, level_code, level_label,
+             detail_json, risk_flag)
+        VALUES
+            (#{assessmentId}, #{userId}, #{scaleCode}, #{totalScore}, #{levelCode},
+             #{levelLabel}, #{detailJson}, #{riskFlag})
+    </insert>
+
+    <select id="selectResultByAssessment" resultType="com.tide.module.assessment.entity.AssessmentResult">
+        SELECT <include refid="resultCols"/>
+        FROM assessment_result
+        WHERE user_id = #{userId} AND assessment_id = #{assessmentId}
+        LIMIT 1
+    </select>
+
+    <select id="selectHistory" resultType="com.tide.module.assessment.entity.AssessmentResult">
+        SELECT <include refid="resultCols"/>
+        FROM assessment_result
+        WHERE user_id = #{userId} AND scale_code = #{scaleCode}
+        ORDER BY created_at DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectDistinctScaleCodes" resultType="string">
+        SELECT DISTINCT scale_code
+        FROM assessment_result
+        WHERE user_id = #{userId}
+        ORDER BY scale_code
+    </select>
+
+    <!--
+      取每个量表的最近一次结果。这里用「先按量表分组取最大 id」的子查询，
+      而不是窗口函数——MySQL 5.7 没有窗口函数，而这台开发库的版本不确定。
+      id 自增意味着「最近一次 = 最大 id」，比按 created_at 排序更稳
+      （同一秒内的两条记录按时间排不出先后）。
+    -->
+    <select id="selectLatestPerScale" resultType="com.tide.module.assessment.entity.AssessmentResult">
+        SELECT <include refid="resultCols"/>
+        FROM assessment_result
+        WHERE user_id = #{userId}
+          AND scale_code IN
+        <foreach collection="codes" item="c" open="(" separator="," close=")">
+            #{c}
+        </foreach>
+          AND id IN (
+            SELECT MAX(id) FROM assessment_result
+            WHERE user_id = #{userId}
+            GROUP BY scale_code
+          )
+    </select>
+
+</mapper>

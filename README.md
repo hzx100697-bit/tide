@@ -1,6 +1,7 @@
 # 潮汐 Tide
 
-面向大学生情绪困扰的自助 CBT 应用。本仓库是**阶段二：可运行骨架**。
+面向大学生情绪困扰的自助 CBT 应用。**需求书 4.1 节的 69 项功能已全部实现并逐项验证通过**
+（181 项断言、0 失败，见 [`docs/FR-69-覆盖核对表.md`](docs/FR-69-覆盖核对表.md)）。
 
 设计文档在 [`docs/`](docs/)：需求分析说明书 V4.1、软件系统设计说明书 V1.0（四篇十二章 + 三个附录）。
 代码中每个类的注释都标注了对应设计书章节号，可与文档逐节对照。
@@ -23,40 +24,59 @@
 
 ## 二、当前完成度
 
-### 已完成
+**需求书 4.1 节的 69 项功能（FR-01 ~ FR-69）全部实现并逐项验证通过。**
+
+验证方式是可复现的：`scripts/smoke69.py` 对着运行中的服务发真实 HTTP 请求，
+按需求书的 12 个模块编号组织 **181 项断言**，结果 **0 失败、0 跳过**。
+逐项明细（每项 FR 对应哪些断言、断言了什么行为）见
+[`docs/FR-69-覆盖核对表.md`](docs/FR-69-覆盖核对表.md)，该文件由执行结果生成，不是手写清单。
+
+| 模块 | FR | 数量 | 断言数 |
+|---|---|---|---|
+| 一、账号与身份 | FR-01~FR-08 | 8 | 21 |
+| 二、记录板块 | FR-09~FR-18 | 10 | 25 |
+| 三、CBT 核心练习 | FR-19~FR-23、FR-69 | 6 | 20 |
+| 四、测评板块 | FR-24~FR-32 | 9 | 17 |
+| 五、AI 智能辅助 | FR-33~FR-36 | 4 | 9 |
+| 六、安全与危机干预 | FR-37~FR-39 | 3 | 4 |
+| 七、回顾与成长 | FR-40~FR-42 | 3 | 5 |
+| 八、个人中心 | FR-50~FR-52、FR-57~FR-59 | 6 | 19 |
+| 九、主题与个性化 | FR-60~FR-64 | 5 | 14 |
+| 十、会员服务 | FR-49、FR-65~FR-68 | 5 | 15 |
+| 十一、未成年监护 | FR-43~FR-45、FR-53~FR-56 | 7 | 16 |
+| 十二、系统管理 | FR-46~FR-48 | 3 | 16 |
+
+**规模**：后端 158 个 Java 文件 / 20 个控制器 / 54 张表 / 13 个迁移脚本；
+前端 28 个页面（含 404 与两个公开页）。
 
 **后端（`backend/`，Spring Boot 3.2.5 + Java 17）**
 
-- 统一响应体、26 个错误码、全局异常四类分流
-- JWT 双 Token（Access 2h 内存 + Refresh 7d HttpOnly Cookie）、令牌黑名单
+- 统一响应体、26 个错误码、全局异常四类分流（客户端错误一律 400/404，不冒充 500）
+- JWT 双 Token（Access 2h 内存 + Refresh 7d HttpOnly Cookie）+ 令牌黑名单；
+  改密/找回密码后按 `iatMs`（毫秒精度）作废旧令牌
 - 请求链路四层拦截：TraceId Filter → AuthInterceptor → 业务校验 → Bean Validation
-- `ThreadLocal` 身份上下文，`afterCompletion` 强制清理
 - **AI 网关**：接口 + 两套实现（云端 API / 本地 Ollama），`@ConditionalOnProperty` 切换
 - **配额双层窗口**：Lua 脚本原子「判断 + 递增」，日 60/200 + 小时 30/60
 - **存储层条件装配**：配额与令牌黑名单各抽出接口，Redis / 内存两套实现，`CACHE_STORE` 切换
-- **危机识别规则引擎**：LEVEL1 / LEVEL2 关键词，返回 0/1/2
-- **自助索引**：启动期装载进内存，运行期零 IO
-- 心情记录完整四层（Controller → Service → Mapper → XML），已对齐 FR-09 四维模型
-- **AI 对话链路**：危机短接 → 扣配额 → 拼上下文 → 调模型 → 落库
-- 数据库脚本：46 张表 + 种子数据（10 类扭曲、5 个量表、4 套餐、4 主题）+ V3 情绪字典
+- **危机识别规则引擎**：LEVEL1 / LEVEL2 关键词，命中即短接，先于配额判断
+- **自助索引 / 知识库**：启动期装载进内存，运行期零 IO；知识库支持词频检索 + 向量检索降级
+- **测评引擎**：5 个量表（PHQ-9、GAD-7、PSS、MBTI 简化、霍兰德简化）计分与等级判定配置化
+- **会员与支付**：订单幂等（同一单重复支付不延长 `endAt`）、学生认证查重（`APPROVED` + `PENDING`）
+- **未成年监护**：时长配额、内容过滤、家长概览（只有统计，无任何正文）
+- **管理端**：审计日志、知识库维护、提示词配置、脱敏视图
+- 定时任务：睡眠提醒、周报生成（`@Scheduled`）
+- 数据库脚本：54 张表（V1 建 46 张，V3/V9 补 8 张）+ 种子数据（10 类扭曲、7 个量表、4 套餐、18 套主题、42 张壁纸、知识库条目）
 
 **前端（`frontend/`，Vue 3.5 + TypeScript + Element Plus）**
 
-- 13 个页面全部完成：登录、注册、今日、记录、日历、练习、自助索引、测评、AI 对话、安全计划、外观、我的、404
+- 28 个页面全部完成，主栏 8 项 + 「更多」四组折叠菜单，路由含角色门禁（`meta.role`）
 - 五层架构：视图 → 状态（Pinia）→ 组合式 → 接口 → 工具，视图层不直接发请求
-- 主题运行时换肤：只改 `:root` 上的 CSS 变量，四套预设 + 明暗 + 5 档字号
-- 呼吸练习计时器可真实使用（基于时间戳差值，不受后台标签页节流影响）
-- 记录页按 FR-09 改为「大类 → 细分词 → 强度 → 备注 + 时段」四步录入
-- `npm run build` 通过，类型检查 0 错误
-
----
-
-### 骨架阶段未实现（下一阶段）
-
-- 测评、会员、订单、家长监护、管理端的后端控制器
-- 心情色彩混合算法（FR-10，Lab 空间插值 + ΔE 色名匹配）
-- 周报生成、知识库 RAG 检索
-- 前端部分页面使用本地状态，未接后端（安全计划、练习记录）
+- 主题运行时换肤：只改 `:root` 上的 CSS 变量，18 套预设 + 明暗 + 5 档字号 + 壁纸
+- **断网可用**：SOS 页号码内置、4-7-8 呼吸走本地定时器、紧急联系人存 localStorage
+- 心情色彩混合（FR-10）在浏览器侧完成 Lab 空间插值 + ΔE 色名匹配
+- 富文本日记 / 思维记录：TipTap，图片压缩后上传，附件按文件头嗅探校验真实类型
+- 呼吸练习计时器基于时间戳差值，不受后台标签页节流影响
+- `npm run build` 与 `vue-tsc --noEmit` 均通过，类型检查 0 错误
 
 ---
 
@@ -88,19 +108,30 @@
 ### 1. 数据库
 
 ```bash
-# 三个脚本按顺序执行。V1 里已有 CREATE DATABASE IF NOT EXISTS，不必单独建库
-mysql -u root -p -P 3308 --default-character-set=utf8mb4 < backend/src/main/resources/db/migration/V1__init.sql
-mysql -u root -p -P 3308 --default-character-set=utf8mb4 < backend/src/main/resources/db/migration/V2__seed.sql
-mysql -u root -p -P 3308 --default-character-set=utf8mb4 < backend/src/main/resources/db/migration/V3__mood_fr09.sql
+# 13 个脚本必须按文件名顺序执行。V1 里已有 CREATE DATABASE IF NOT EXISTS，不必单独建库
+for f in backend/src/main/resources/db/migration/V*.sql; do
+  echo ">> $f"
+  mysql -u root -p -P 3308 --default-character-set=utf8mb4 < "$f" || break
+done
 ```
 
-**三个脚本的分工**：
+**脚本分工**：
 
 | 脚本 | 内容 |
 |---|---|
 | `V1__init.sql` | 46 张表的基础结构 |
 | `V2__seed.sql` | 种子数据：10 条认知扭曲、4 个会员套餐、4 套主题、5 个量表、8 项权益 |
 | `V3__mood_fr09.sql` | 心情记录改为 FR-09 的四维模型：新增情绪字典表、拆掉「一天一条」唯一键 |
+| `V4__mood_color_fr10.sql` | FR-10：`mood_color` 增加自动色名与混合结果字段 |
+| `V5__cbt_fr19_fr20.sql` | FR-19 七栏思维记录字段补齐；FR-20/21 扭曲词典对齐需求书 |
+| `V6__scale_items_mental.sql` | FR-24~FR-26、FR-29/30：情绪与压力类量表题目 |
+| `V7__scale_items_personality.sql` | FR-27/28：人格与职业类量表题目（MBTI 用自编题，规避版权） |
+| `V8__diary_fr13.sql` | FR-13：DIY 日记编辑器字段（富文本、表情、模板） |
+| `V9__all_fr_gap.sql` | 补齐 69 项所需结构：新增 7 张表，其余复用 V1 |
+| `V10__guardian_consent.sql` | FR-07 监护人单独同意：一次性确认令牌 |
+| `V11__attachment_owner.sql` | FR-14：附件可挂在日记与思维记录上，语音加时长 |
+| `V12__knowledge_seed.sql` | FR-34/46/47：知识库条目与提示词种子 |
+| `V13__theme_wallpaper_seed.sql` | FR-60/62：18 套分组主题 + 42 张壁纸（CSS 渐变，不是图片文件） |
 
 **两个容易踩的坑**：
 
@@ -110,8 +141,9 @@ mysql -u root -p -P 3308 --default-character-set=utf8mb4 < backend/src/main/reso
    这与「字段真的太短」是两回事——`VARCHAR(512)` 装 20 个汉字绰绰有余。
    脚本内部也写了 `SET NAMES utf8mb4` 兜底，但命令行参数更可靠。
 
-2. **V3 不要改回 V1**。V1 已被执行过，改它只会让「新环境正确、老环境错误」，
-   而差异要到运行期才暴露。迁移脚本的价值就是让已存在的库也能升上来。
+2. **已执行过的脚本不要改回去**。迁移脚本的价值是让已存在的库也能升上来，
+   改历史脚本只会造成「新环境正确、老环境错误」，且差异要到运行期才暴露。
+   缺什么就加一个新编号的脚本。
 
 > **关于数据库密码**：本仓库不含任何真实凭据。请通过环境变量 `DB_PASSWORD` 传入，
 > 或复制 `.env.example` 为 `.env` 后填写。
@@ -172,6 +204,37 @@ ollama pull qwen2.5:7b
 
 两套实现共用一个 `AiChatService` 接口，业务代码不知道用的是哪一个。
 **换厂商时只需要新增一个实现类**，超时、重试、熔断、配额都不在实现里。
+
+### 5. 验证（69 项全量冒烟）
+
+```bash
+# 1) 后端打成 jar 再跑，不要用 mvn spring-boot:run
+#    spring-boot:run 会在运行中重写 target/classes，正在跑的 JVM 读到时抛 ClassNotFoundException
+cd backend && mvn clean package -DskipTests
+java -jar target/tide-backend-1.0.0-SNAPSHOT.jar --server.port=8081
+
+# 2) 需要一个模型可用。没有真 Ollama 时用兼容桩（暴露 /api/chat、/api/embeddings、/api/tags）
+python scripts/ollama_stub.py 11434
+
+# 3) 另一终端跑冒烟
+python scripts/smoke69.py 8081
+```
+
+预期末尾：
+
+```
+69 项 FR 全覆盖：181 项断言，0 失败，0 跳过
+```
+
+脚本会自动建临时账号、上传临时附件、临时提权到管理端跑完 FR-46~FR-48 后撤销提权，
+不污染既有数据。执行结果整理为 [`docs/FR-69-覆盖核对表.md`](docs/FR-69-覆盖核对表.md)。
+
+**两点复现注意**：
+
+- **端口用 8081 而不是 8080**。8080 常被本机其他项目占着，
+  脚本打到的是别人的服务，报错会非常难懂。
+- **别连续跑两次而不重启后端**。短信验证码限流是内存计数（手机号 60 秒/次、
+  单 IP 每日 20 条），第二遍会被限流挡住；重启后端即清零。
 
 ---
 
@@ -247,25 +310,30 @@ tide-cbt/
 ├── backend/
 │   ├── pom.xml
 │   └── src/main/
-│       ├── java/com/tide/
-│       │   ├── common/          统一响应、错误码、异常、JWT、身份上下文
-│       │   ├── config/          Web 配置、Bean 配置
+│       ├── java/com/tide/        （158 个类）
+│       │   ├── common/          统一响应、错误码、异常、JWT、身份上下文、脱敏
+│       │   ├── config/          Web 配置、Bean 配置、定时任务
 │       │   ├── gateway/         ai（网关接口+两实现）、quota（配额）
-│       │   ├── module/          auth / ai / record / exercise / safety / membership
+│       │   ├── module/          auth / ai / record / exercise / assessment
+│       │   │                    / safety / membership / guardian / admin
 │       │   └── web/             filter / interceptor / handler
 │       └── resources/
 │           ├── application.yml
-│           ├── db/migration/    V1__init.sql（46 表）、V2__seed.sql、V3__mood_fr09.sql
+│           ├── db/migration/    V1~V13，54 张表
 │           └── mapper/          MyBatis XML
 ├── frontend/
 │   └── src/
 │       ├── api/                 request.ts（拦截器）+ index.ts（接口契约）
 │       ├── stores/              auth / theme / quota
-│       ├── router/
+│       ├── router/              含 meta.role 角色门禁
 │       ├── theme/tokens.css     CSS 变量与 Element Plus 映射
 │       ├── components/layout/
-│       └── views/               13 个页面
-├── docs/                        需求书、设计书
+│       └── views/               28 个页面（account / admin / ai / assessment
+│                                / auth / color / dashboard / diary / exercise
+│                                / guardian / member / profile / record
+│                                / safety / theme / error）
+├── docs/                        需求书、设计书、FR-69-覆盖核对表
+├── scripts/                     smoke69.py（181 项断言）、ollama_stub.py
 └── .env.example
 ```
 
@@ -295,18 +363,40 @@ git push gitee main
 
 ---
 
-## 七、已知限制（未实现，不假装已做）
+## 七、已知限制（不假装已做）
 
-诚实列出来，避免被误认为已满足：
+69 项功能的行为都在，但其中有 5 项外部能力是**演示实现**，1 项存储是**本地磁盘**，
+4 处状态是**单实例内存**。这些必须说清楚，否则会被误认为已达到生产可用：
+
+### 演示实现（接口在、逻辑真、服务商没接）
+
+| 项 | 现状 | 换成真实现要改哪里 |
+|---|---|---|
+| 短信发送 | `LoggingSmsSender`：验证码真生成、真存库、真校验有效期与频控，但不调用任何服务商，只打印日志并回显给前端（`tide.sms.echo-code=true`） | 新增一个 `SmsSender` 实现类，注入即替换。**上线前必须关掉回显**，否则验证码会泄露到响应体 |
+| 实名认证 | 校验位算法是真的（错的身份证会被拒），但没有连公安核验库，姓名与证件不比对 | `AccountService.verify()` 里接一个核验接口；身份证号已只存 SHA-256 摘要，明文不落库 |
+| 支付 | `POST /member/orders/{id}/pay` 直接把订单置为 PAID，返回体里写明「演示模式，不会真实扣款」 | 接微信/支付宝回调，回调处理复用同一段幂等逻辑（`MemberMapper.payIfPending`） |
+| 大模型 | 需要 `LLM_PROVIDER=cloud` 配 key，或用本地 Ollama。仓库里的 `scripts/ollama_stub.py` 只是兼容桩，**不产生真实回复** | 无代码改动，配 key 或装 Ollama 即可 |
+| 向量检索 | 知识库有词频检索兜底；`/api/embeddings` 走同一网关，模型不可用时自动降级为关键词匹配 | 同上，模型可用即生效 |
+
+### 单实例内存状态（多实例部署会失效）
+
+| 项 | 表现 | 原因与替代方案 |
+|---|---|---|
+| 登录失败锁定 | 各实例独立计数，实际可试次数 = 5 × 实例数；重启清零 | `LoginGuard` 用 `ConcurrentHashMap`。它是纯防爆破措施，丢了只是「多试几次」，不值得为它加一次写库；多实例应换 Redis `INCR + EXPIRE` |
+| 短信限流 | 手机号 60 秒/次 + 日上限、单 IP 每日 20 条，均为内存计数，重启清零 | 同上，`SmsIpLimiter` / `SmsCodeService` |
+| 监护绑定码 | 6 位绑定码存内存，5 分钟有效 | 多实例需粘性会话，或改存 Redis |
+| JWT 黑名单 | `CACHE_STORE=memory` 时重启即丢，已登出的令牌会重新生效直到自然过期（最长 2h） | 生产设 `CACHE_STORE=redis` |
+
+### 其他限制
 
 | 项 | 现状 | 说明 |
 |---|---|---|
-| 短信真实发送 | **未接入** | 当前是 `LoggingSmsSender`：验证码真生成、真存库、真校验有效期与频控，但不调用任何服务商，只打印到日志并回显给前端（`tide.sms.echo-code=true`）。**生产必须接真实通道并关闭回显**，否则验证码会泄露 |
-| 敏感词过滤 | **未实现** | FR-03 要求用户名不含敏感词。这需要词库且需持续更新，属于运营资产，不适合硬编码 |
-| 完整弱密码库 | **仅内置 18 个** | FR-03 点名了 `12345678`、`password`，已覆盖并扩充到常见变体。完整字典（百万级）会让仓库膨胀几十 MB，生产应换接口查询或布隆过滤器 |
-| 登录失败锁定 | **未实现** | FR-01 要求连续 5 次失败锁定 15 分钟，当前无失败计数 |
-| 单 IP 验证码上限 | **仅按号码限制** | FR-03 要求「单 IP 每日 20 条」，当前按手机号每日 10 条。按 IP 需要取真实客户端地址，反向代理后还要信任 `X-Forwarded-For`，配置错了反而能绕过 |
-| 图形验证码 | **未实现** | 需求书未要求，但生产环境建议在发短信前加一道，防脚本刷短信费 |
+| 附件存储 | **本地磁盘** `./data/uploads`（`tide.files.dir`） | 单机可用；容器化或多实例要换对象存储（OSS/S3），换的时候只需改这一个类 |
+| 敏感词库 | **仅 20 条最小集合** | FR-03/FR-50 要求拦截明显不当词。完整词库需要持续运营与审核，属于运营资产；接口形态与调用位置已就位，换远程词库服务只改 `SensitiveWords` |
+| 弱密码库 | **仅内置 18 个** | FR-03 点名了 `12345678`、`password`，已覆盖并扩充到常见变体。完整字典（百万级）会让仓库膨胀几十 MB，生产应换接口查询或布隆过滤器 |
+| 图形验证码 | **未做** | 需求书未要求，但生产建议在发短信前加一道，防脚本刷短信费 |
+| 定时任务 | `@Scheduled` 单实例 | 多实例会重复执行（周报会生成两份）。上生产需加分布式锁或改调度中心 |
+| 量表版权 | MBTI 用自编题 | 正式 MBTI 是注册商标且有版权，`V7` 的题目是按四维度自编的，不能当作官方 MBTI 结果使用 |
 
 ---
 
